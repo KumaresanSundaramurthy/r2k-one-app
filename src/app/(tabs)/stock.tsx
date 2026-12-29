@@ -1,34 +1,32 @@
+import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, TextInput, View,
+  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View,
 } from 'react-native';
+import { T } from '@/lib/T';
 import { useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError, getStats, getStockPage, type StockRow } from '@/lib/api';
+import { app, fmtNum, txt } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
-import { colors, gap, radius } from '@/lib/theme';
+import { Reveal, Tap } from '@/lib/ui';
 
 type StatusFilter = 'All' | 'LowStock' | 'OutOfStock' | 'Positive';
-const TABS: { key: StatusFilter; label: string }[] = [
+const CHIPS: { key: StatusFilter; label: string }[] = [
   { key: 'All', label: 'All' },
   { key: 'LowStock', label: 'Low' },
   { key: 'OutOfStock', label: 'Out' },
   { key: 'Positive', label: 'In stock' },
 ];
 
-const fmtQty = (n: number) => {
-  const v = Number(n || 0);
-  return Number.isInteger(v) ? v.toLocaleString('en-IN') : v.toLocaleString('en-IN', { maximumFractionDigits: 3 });
-};
-
-const stockTone = (row: StockRow) => {
+const tone = (row: StockRow) => {
   const qty = Number(row.AvailableQuantity || 0);
   const low = Number(row.LowStockAlertAt || 0);
-  if (qty <= 0) return { color: colors.bad, bg: colors.badBg, label: 'Out of stock' };
-  if (low > 0 && qty <= low) return { color: colors.warn, bg: colors.warnBg, label: `Low · alert ≤ ${fmtQty(low)}` };
-  return { color: colors.ok, bg: colors.okBg, label: 'In stock' };
+  if (qty <= 0) return { fg: app.red, bg: app.redTint, label: 'Out of stock' };
+  if (low > 0 && qty <= low) return { fg: app.amber, bg: app.amberTint, label: 'Low stock' };
+  return { fg: app.green, bg: app.greenTint, label: 'In stock' };
 };
 
 export default function Stock() {
@@ -62,7 +60,7 @@ export default function Stock() {
         getStockPage(session, pageNo, filter()),
         pageNo === 1 ? getStats(session) : Promise.resolve(null),
       ]);
-      if (id !== reqId.current) return; // stale response
+      if (id !== reqId.current) return;
       setRows(prev => (replace ? res.rows : [...prev, ...res.rows]));
       setPage(res.pageNo);
       setTotal(res.total);
@@ -76,121 +74,158 @@ export default function Stock() {
     }
   }, [session, filter]);
 
-  /* Reset + reload whenever the filter/search changes. */
   useEffect(() => { load(1, true); }, [load]);
-
-  /* Refresh silently when returning to the tab (e.g. after an adjustment). */
   useFocusEffect(useCallback(() => { if (session) load(1, true); }, [session, load]));
 
-  /* Debounce the search box. */
   useEffect(() => {
     const t = setTimeout(() => setDebounced(search), 350);
     return () => clearTimeout(t);
   }, [search]);
 
-  const renderItem = ({ item }: { item: StockRow }) => {
-    const tone = stockTone(item);
+  const renderItem = ({ item, index }: { item: StockRow; index: number }) => {
+    const t = tone(item);
+    const qty = Number(item.AvailableQuantity || 0);
     return (
-      <Pressable style={s.row} onPress={() => router.push(`/product/${item.ProductUID}?name=${encodeURIComponent(item.ItemName)}`)}>
-        <View style={s.rowMain}>
-          <Text style={s.name} numberOfLines={1}>{item.ItemName}</Text>
-          {!!item.CategoryName && <Text style={s.meta}>{item.CategoryName}{item.PartNumber ? ` · ${item.PartNumber}` : ''}</Text>}
+      <Tap style={st.row} onPress={() => router.push(`/product/${item.ProductUID}?name=${encodeURIComponent(item.ItemName)}`)} label={item.ItemName}>
+        <View style={st.rowMain}>
+          <T style={st.itemName} numberOfLines={1}>{item.ItemName}</T>
+          <T style={st.itemMeta} numberOfLines={1}>
+            {[item.CategoryName, item.PartNumber].filter(Boolean).join(' · ') || '—'}
+          </T>
         </View>
-        <View style={s.rowRight}>
-          <Text style={[s.qty, { color: tone.color }]}>{fmtQty(Number(item.AvailableQuantity || 0))}</Text>
-          <View style={[s.badge, { backgroundColor: tone.bg }]}>
-            <Text style={[s.badgeTxt, { color: tone.color }]}>{tone.label}</Text>
+        <View style={st.rowRight}>
+          <T style={[st.qty, { color: t.fg }]}>{fmtNum(qty)}</T>
+          <View style={[st.tone, { backgroundColor: t.bg }]}>
+            <T style={[st.toneTxt, { color: t.fg }]}>{t.label}</T>
           </View>
         </View>
-      </Pressable>
+      </Tap>
     );
   };
 
   return (
-    <View style={s.screen}>
-      <SafeAreaView edges={['top']} style={{ backgroundColor: colors.bg }}>
-        <View style={s.header}>
+    <View style={st.screen}>
+      <SafeAreaView edges={['top']} style={st.top}>
+        <View style={st.head}>
+          <T style={st.title}>Stock</T>
+          <View style={st.countPill}>
+            <T style={st.countTxt}>{total.toLocaleString('en-IN')}</T>
+          </View>
+        </View>
+
+        <View style={st.search}>
+          <Ionicons name="search-outline" size={18} color={app.ink4} />
           <TextInput
-            style={s.search}
+            style={st.searchInput}
             value={search}
             onChangeText={setSearch}
-            placeholder="Search item, part no."
-            placeholderTextColor={colors.faint}
+            placeholder="Search item or part no."
+            placeholderTextColor={app.ink4}
             autoCapitalize="none"
             returnKeyType="search"
           />
-          <View style={s.tabs}>
-            {TABS.map(t => (
-              <Pressable key={t.key} onPress={() => setStatus(t.key)} style={[s.tab, status === t.key && s.tabOn]}>
-                <Text style={[s.tabTxt, status === t.key && s.tabTxtOn]}>{t.label}</Text>
-              </Pressable>
-            ))}
-          </View>
-        <View style={s.statBar}>
-          <Stat label="Items" value={(stats.totalCount ?? total) as number} color={colors.text} />
-          <Stat label="Low stock" value={stats.lowStockCount as number} color={colors.warn} />
-          <Stat label="Out of stock" value={stats.outOfStockCount as number} color={colors.bad} />
+          {!!search && (
+            <Pressable onPress={() => setSearch('')} hitSlop={8} accessibilityLabel="Clear search">
+              <Ionicons name="close-circle" size={17} color={app.ink4} />
+            </Pressable>
+          )}
         </View>
+
+        <View style={st.chips}>
+          {CHIPS.map(c => (
+            <Pressable key={c.key} onPress={() => setStatus(c.key)} style={[st.chip, status === c.key && st.chipOn]}>
+              <T style={[st.chipTxt, status === c.key && st.chipTxtOn]}>{c.label}</T>
+            </Pressable>
+          ))}
+        </View>
+
+        <View style={st.statBar}>
+          <Stat label="Items" value={stats.totalCount ?? total} />
+          <Stat label="Low" value={stats.lowStockCount} color={app.amber} />
+          <Stat label="Out" value={stats.outOfStockCount} color={app.red} />
         </View>
       </SafeAreaView>
 
-      {loading ? (
-        <View style={s.center}><ActivityIndicator size="large" color={colors.primary} /></View>
-      ) : error ? (
-        <View style={s.center}>
-          <Text style={s.errTxt}>{error}</Text>
-          <Pressable onPress={() => load(1, true)} style={s.retry}><Text style={s.retryTxt}>Retry</Text></Pressable>
+      {loading && rows.length === 0 ? (
+        <View style={st.center}><ActivityIndicator size="large" color={app.coral} /></View>
+      ) : error && rows.length === 0 ? (
+        <View style={st.center}>
+          <T style={st.errTxt}>{error}</T>
+          <Pressable onPress={() => load(1, true)} style={st.retry}><T style={st.retryTxt}>Retry</T></Pressable>
         </View>
       ) : (
         <FlatList
           data={rows}
           keyExtractor={r => String(r.ProductUID)}
           renderItem={renderItem}
-          contentContainerStyle={{ padding: gap.m, paddingBottom: 120 }}
-          refreshControl={<RefreshControl refreshing={loading && rows.length > 0} onRefresh={() => load(1, true)} tintColor={colors.primary} />}
+          contentContainerStyle={st.listBody}
+          keyboardShouldPersistTaps="handled"
+          refreshControl={<RefreshControl refreshing={loading && rows.length > 0} onRefresh={() => load(1, true)} tintColor={app.coral} colors={[app.coral]} />}
           onEndReachedThreshold={0.4}
           onEndReached={() => { if (!loading && !more && rows.length < total) load(page + 1, false); }}
-          ListEmptyComponent={<Text style={s.empty}>No items match this view.</Text>}
-          ListFooterComponent={more ? <ActivityIndicator style={{ margin: gap.m }} color={colors.primary} /> : undefined}
+          ListEmptyComponent={<T style={st.empty}>No items match this view.</T>}
+          ListFooterComponent={more ? <ActivityIndicator style={{ margin: app.sp4 }} color={app.coral} /> : undefined}
         />
       )}
     </View>
   );
 }
 
-function Stat({ label, value, color }: { label: string; value?: number; color: string }) {
+function Stat({ label, value, color }: { label: string; value?: number; color?: string }) {
   return (
-    <View style={s.stat}>
-      <Text style={[s.statVal, { color }]}>{value == null ? '—' : fmtQty(value)}</Text>
-      <Text style={s.statLbl}>{label}</Text>
+    <View style={st.stat}>
+      <T style={[st.statVal, { color: color ?? app.ink }]}>{value == null ? '—' : fmtNum(value)}</T>
+      <T style={st.statLbl}>{label}</T>
     </View>
   );
 }
 
-const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
-  header: { paddingHorizontal: gap.m, paddingTop: gap.s, paddingBottom: gap.xs, gap: gap.s },
-  search: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: radius.input, paddingHorizontal: gap.m, paddingVertical: 10, fontSize: 15, color: colors.text },
-  tabs: { flexDirection: 'row', gap: 6 },
-  tab: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border },
-  tabOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-  tabTxt: { color: colors.muted, fontSize: 13, fontWeight: '600' },
-  tabTxtOn: { color: '#fff' },
-  statBar: { flexDirection: 'row', backgroundColor: colors.creamBar, borderRadius: radius.card, paddingVertical: gap.s, borderWidth: 1, borderColor: colors.border },
+const st = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: app.canvas },
+  top: { paddingHorizontal: app.sp4, paddingTop: app.sp3, gap: app.sp3 },
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  title: { ...txt.displaySm },
+  countPill: { backgroundColor: app.surface, borderWidth: 1, borderColor: app.hair, borderRadius: app.pill, paddingHorizontal: app.sp3, paddingVertical: 4 },
+  countTxt: { fontSize: 12.5, color: app.ink2, fontFamily: app.bold },
+
+  search: {
+    flexDirection: 'row', alignItems: 'center', gap: app.sp2,
+    height: 48, borderRadius: 15, paddingHorizontal: app.sp3,
+    backgroundColor: app.surface, borderWidth: 1, borderColor: app.hair, ...app.card,
+  },
+  searchInput: { flex: 1, fontSize: 14.5, color: app.ink, fontFamily: app.med },
+
+  chips: { flexDirection: 'row', gap: 7 },
+  chip: { paddingHorizontal: app.sp3, paddingVertical: 7, borderRadius: app.pill, backgroundColor: app.surface, borderWidth: 1, borderColor: app.hair },
+  chipOn: { backgroundColor: app.ink, borderColor: app.ink },
+  chipTxt: { fontSize: 12.5, color: app.ink3, fontFamily: app.bold },
+  chipTxtOn: { color: '#fff' },
+
+  statBar: {
+    flexDirection: 'row', backgroundColor: app.surfaceSunken, borderRadius: 16,
+    borderWidth: 1, borderColor: app.hair, paddingVertical: app.sp3, marginBottom: app.sp2,
+  },
   stat: { flex: 1, alignItems: 'center' },
-  statVal: { fontSize: 18, fontWeight: '800' },
-  statLbl: { fontSize: 11, color: colors.muted, marginTop: 2 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: gap.xl },
-  errTxt: { color: colors.bad, fontSize: 14, textAlign: 'center', marginBottom: gap.m },
-  retry: { paddingHorizontal: 20, paddingVertical: 10, backgroundColor: colors.primary, borderRadius: radius.input },
-  retryTxt: { color: '#fff', fontWeight: '700' },
-  row: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: radius.card, padding: gap.m, marginBottom: gap.s, borderWidth: 1, borderColor: colors.border },
-  rowMain: { flex: 1, paddingRight: gap.s },
-  name: { fontSize: 15, fontWeight: '600', color: colors.ink },
-  meta: { fontSize: 12, color: colors.muted, marginTop: 2 },
-  rowRight: { alignItems: 'flex-end', gap: 4 },
-  qty: { fontSize: 18, fontWeight: '800' },
-  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6 },
-  badgeTxt: { fontSize: 10, fontWeight: '700' },
-  empty: { textAlign: 'center', color: colors.muted, marginTop: gap.xl },
+  statVal: { fontSize: 21, fontFamily: app.serif },
+  statLbl: { fontSize: 11, color: app.ink3, fontFamily: app.semi, marginTop: 2 },
+
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: app.sp8 },
+  errTxt: { color: app.red, fontSize: 13.5, textAlign: 'center', marginBottom: app.sp3, fontFamily: app.med },
+  retry: { paddingHorizontal: app.sp5, paddingVertical: app.sp2, backgroundColor: app.coral, borderRadius: 12 },
+  retryTxt: { color: '#fff', fontFamily: app.bold },
+
+  listBody: { padding: app.sp4, paddingBottom: 130 },
+  row: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: app.surface, borderRadius: app.rLg, borderWidth: 1, borderColor: app.hair,
+    padding: app.sp4, marginBottom: app.sp2, ...app.card,
+  },
+  rowMain: { flex: 1, paddingRight: app.sp2, minWidth: 0 },
+  itemName: { fontSize: 14.5, color: app.ink, fontFamily: app.bold },
+  itemMeta: { fontSize: 12, color: app.ink4, fontFamily: app.med, marginTop: 3 },
+  rowRight: { alignItems: 'flex-end', gap: 5 },
+  qty: { fontSize: 22, fontFamily: app.serif },
+  tone: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 7 },
+  toneTxt: { fontSize: 10, fontFamily: app.bold },
+  empty: { textAlign: 'center', color: app.ink4, marginTop: app.sp8, fontFamily: app.med },
 });

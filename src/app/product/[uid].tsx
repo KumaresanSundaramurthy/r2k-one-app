@@ -1,23 +1,29 @@
+import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView,
-  StyleSheet, Text, TextInput, View,
+  StyleSheet, TextInput, View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ApiError, getVariantStock, stockAdjust, type StockRow } from '@/lib/api';
+import { ApiError, getVariantStock, stockAdjust } from '@/lib/api';
+import { app, fmtNum, txt } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
-import { colors, gap, radius } from '@/lib/theme';
+import { T } from '@/lib/T';
+import { Card, Reveal, Tap } from '@/lib/ui';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
+/** Item detail — variant stock + one-tap Stock in / Stock out, app design system. */
 export default function ProductDetail() {
   const { uid, name } = useLocalSearchParams<{ uid: string; name?: string }>();
   const { session, refresh } = useAuth();
   const productUID = Number(uid);
 
   const [variants, setVariants] = useState<Array<Record<string, any>>>([]);
-  const [selected, setSelected] = useState<number | undefined>(undefined); // VariantUID
+  const [selected, setSelected] = useState<number | undefined>(undefined);
   const [mode, setMode] = useState<'IN' | 'OUT'>('IN');
   const [qty, setQty] = useState('');
   const [price, setPrice] = useState('');
@@ -25,7 +31,7 @@ export default function ProductDetail() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const totalQty = variants.reduce((sum, v) => sum + Number(v.AvailableQuantity ?? v.Quantity ?? 0), 0);
+  const totalQty = variants.reduce((s, v) => s + Number(v.AvailableQuantity ?? v.Quantity ?? 0), 0);
 
   const loadVariants = useCallback(async () => {
     if (!session) return;
@@ -33,22 +39,23 @@ export default function ProductDetail() {
     try {
       const v = await getVariantStock(session, productUID);
       setVariants(v);
+      if (v.length && selected === undefined) setSelected(Number(v[0].VariantUID ?? undefined));
     } catch {
       setVariants([]);
     } finally {
       setLoading(false);
     }
-  }, [session, productUID]);
+  }, [session, productUID, selected]);
 
   useEffect(() => { loadVariants(); }, [loadVariants]);
 
   const submit = async () => {
     const q = Number(qty);
     if (!q || q <= 0) { Alert.alert('Enter a quantity', 'Quantity must be greater than zero.'); return; }
-    const row = variants.find(v => (v.VariantUID ?? undefined) === selected) || variants[0];
+    const row = variants.find(v => Number(v.VariantUID ?? undefined) === selected) || variants[0];
     if (mode === 'OUT') {
       const have = Number(row?.AvailableQuantity ?? row?.Quantity ?? totalQty);
-      if (q > have) { Alert.alert('Not enough stock', `Only ${have} available.`); return; }
+      if (q > have) { Alert.alert('Not enough stock', `Only ${fmtNum(have)} available.`); return; }
     }
     if (!session) return;
     setSaving(true);
@@ -64,8 +71,10 @@ export default function ProductDetail() {
       setQty(''); setPrice(''); setNotes('');
       await loadVariants();
       await refresh();
-      Alert.alert(mode === 'IN' ? 'Stock added' : 'Stock removed', `Recorded ${q} ${mode === 'IN' ? 'in' : 'out'}.`);
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Alert.alert(mode === 'IN' ? 'Stock added' : 'Stock removed', `Recorded ${fmtNum(q)} ${mode === 'IN' ? 'in' : 'out'}.`);
     } catch (e) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       Alert.alert('Could not save', e instanceof ApiError ? e.message : 'Unexpected error.');
     } finally {
       setSaving(false);
@@ -73,112 +82,153 @@ export default function ProductDetail() {
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.flex}>
-      <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled">
-        <View style={s.head}>
-          <Text style={s.title}>{name || `Item #${productUID}`}</Text>
-          <Text style={s.total}>Total available: <Text style={{ color: colors.primary }}>{totalQty.toLocaleString('en-IN')}</Text></Text>
-        </View>
+    <View style={st.root}>
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={st.scroll} keyboardShouldPersistTaps="handled">
+          <SafeAreaView edges={[]}>
+            {/* head */}
+            <Reveal>
+              <Card style={st.head}>
+                <T style={st.itemName}>{name || `Item #${productUID}`}</T>
+                <View style={st.totalRow}>
+                  <T style={st.totalLbl}>Total available</T>
+                  {loading
+                    ? <ActivityIndicator size="small" color={app.coral} />
+                    : <T style={[st.totalVal, { color: totalQty <= 0 ? app.red : app.green }]}>{fmtNum(totalQty)}</T>}
+                </View>
+              </Card>
+            </Reveal>
 
-        {/* Variants */}
-        <Section title={variants.length > 1 ? 'Variants' : 'Stock'}>
-          {loading ? (
-            <ActivityIndicator color={colors.primary} style={{ marginVertical: gap.m }} />
-          ) : variants.length === 0 ? (
-            <Text style={s.muted}>No variant data.</Text>
-          ) : (
-            variants.map((v, i) => {
-              const vu = v.VariantUID ?? undefined;
-              const q = Number(v.AvailableQuantity ?? v.Quantity ?? 0);
-              const on = variants.length === 1 || selected === vu;
-              const label = [v.VariantName, v.SizeName, v.ColourName].filter(Boolean).join(' / ') || `Option ${i + 1}`;
-              return (
-                <Pressable key={String(vu ?? i)} onPress={() => setSelected(vu as number)} style={[s.variant, on && s.variantOn]}>
-                  <Text style={[s.variantName, on && { color: colors.ink }]}>{label}</Text>
-                  <Text style={[s.variantQty, { color: q <= 0 ? colors.bad : colors.ok }]}>{q.toLocaleString('en-IN')}</Text>
-                </Pressable>
-              );
-            })
-          )}
-        </Section>
+            {/* variants */}
+            {variants.length > 1 && (
+              <Reveal delay={80}>
+                <Card style={st.variants}>
+                  <T style={txt.overline as any}>Variants</T>
+                  {variants.map((v, i) => {
+                    const vu = Number(v.VariantUID ?? undefined);
+                    const q = Number(v.AvailableQuantity ?? v.Quantity ?? 0);
+                    const on = selected === vu;
+                    const label = [v.VariantName, v.SizeName, v.ColourName].filter(Boolean).join(' / ') || `Option ${i + 1}`;
+                    return (
+                      <Pressable key={String(vu ?? i)} onPress={() => { setSelected(vu); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }} style={[st.variant, on && st.variantOn]}>
+                        <T style={[st.variantName, on && { color: app.ink }]}>{label}</T>
+                        <T style={[st.variantQty, { color: q <= 0 ? app.red : app.green }]}>{fmtNum(q)}</T>
+                        {on && <Ionicons name="checkmark-circle" size={18} color={app.coral} />}
+                      </Pressable>
+                    );
+                  })}
+                </Card>
+              </Reveal>
+            )}
 
-        {/* Adjustment */}
-        <Section title="Stock adjustment">
-          <View style={s.seg}>
-            <Pressable onPress={() => setMode('IN')} style={[s.segBtn, mode === 'IN' && s.segIn]}>
-              <Text style={[s.segTxt, mode === 'IN' && { color: '#fff' }]}>Stock in</Text>
-            </Pressable>
-            <Pressable onPress={() => setMode('OUT')} style={[s.segBtn, mode === 'OUT' && s.segOut]}>
-              <Text style={[s.segTxt, mode === 'OUT' && { color: '#fff' }]}>Stock out</Text>
-            </Pressable>
-          </View>
+            {/* adjustment */}
+            <Reveal delay={140}>
+              <Card style={st.adjust}>
+                <T style={txt.overline as any}>Stock adjustment</T>
+                <View style={st.seg}>
+                  <Pressable onPress={() => setMode('IN')} style={[st.segBtn, mode === 'IN' && st.segBtnOn]}>
+                    <T style={[st.segTxt, mode === 'IN' && st.segTxtOn]}>Stock in</T>
+                  </Pressable>
+                  <Pressable onPress={() => setMode('OUT')} style={[st.segBtn, mode === 'OUT' && st.segBtnOn]}>
+                    <T style={[st.segTxt, mode === 'OUT' && st.segTxtOn]}>Stock out</T>
+                  </Pressable>
+                </View>
 
-          <Field label="Quantity">
-            <TextInput
-              style={s.input} value={qty} onChangeText={setQty} keyboardType="decimal-pad"
-              placeholder="0" placeholderTextColor={colors.faint}
-            />
-          </Field>
-          <Field label={`Unit price (${mode === 'IN' ? 'purchase' : 'selling'})`}>
-            <TextInput
-              style={s.input} value={price} onChangeText={setPrice} keyboardType="decimal-pad"
-              placeholder="optional" placeholderTextColor={colors.faint}
-            />
-          </Field>
-          <Field label="Note">
-            <TextInput
-              style={s.input} value={notes} onChangeText={setNotes}
-              placeholder="reason / reference" placeholderTextColor={colors.faint}
-            />
-          </Field>
+                <Lbl text="Quantity" />
+                <Inp value={qty} onChange={setQty} placeholder="0" numeric onSubmit={submit} />
+                <Lbl text={mode === 'IN' ? 'Unit price (purchase)' : 'Unit price (selling)'} />
+                <Inp value={price} onChange={setPrice} placeholder="optional" numeric />
+                <Lbl text="Note" />
+                <Inp value={notes} onChange={setNotes} placeholder="reason / reference" />
 
-          <Pressable onPress={submit} disabled={saving} style={({ pressed }) => [s.save, mode === 'OUT' && { backgroundColor: colors.bad }, (saving || pressed) && { opacity: 0.75 }]}>
-            {saving ? <ActivityIndicator color="#fff" /> : <Text style={s.saveTxt}>{mode === 'IN' ? 'Add stock' : 'Remove stock'}</Text>}
-          </Pressable>
-        </Section>
-      </ScrollView>
-    </KeyboardAvoidingView>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <View style={s.section}>
-      <Text style={s.sectionTitle}>{title}</Text>
-      {children}
+                <Tap onPress={submit} disabled={saving || !qty} label={mode === 'IN' ? 'Add stock' : 'Remove stock'} style={{ marginTop: app.sp5 }}>
+                  <View style={[st.submit, mode === 'OUT' && { backgroundColor: app.red }]}>
+                    {saving
+                      ? <ActivityIndicator color="#fff" />
+                      : (
+                        <View style={st.submitRow}>
+                          <Ionicons name={mode === 'IN' ? 'add-circle-outline' : 'remove-circle-outline'} size={20} color="#fff" />
+                          <T style={st.submitTxt}>{mode === 'IN' ? 'Add stock' : 'Remove stock'}</T>
+                        </View>
+                      )}
+                  </View>
+                </Tap>
+              </Card>
+            </Reveal>
+          </SafeAreaView>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </View>
   );
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+function Lbl({ text }: { text: string }) {
+  return <T style={st.lbl}>{text}</T>;
+}
+
+function Inp(p: { value: string; onChange: (t: string) => void; placeholder: string; numeric?: boolean; onSubmit?: () => void }) {
+  const [focus, setFocus] = useState(false);
   return (
-    <View style={{ marginTop: gap.m }}>
-      <Text style={s.fieldLabel}>{label}</Text>
-      {children}
+    <View style={[st.inp, focus && st.inpOn]}>
+      <TextInput
+        style={st.input}
+        value={p.value}
+        onChangeText={p.onChange}
+        placeholder={p.placeholder}
+        placeholderTextColor={app.ink4}
+        keyboardType={p.numeric ? 'decimal-pad' : 'default'}
+        returnKeyType="go"
+        onSubmitEditing={p.onSubmit}
+        onFocus={() => setFocus(true)}
+        onBlur={() => setFocus(false)}
+        accessibilityLabel={p.placeholder}
+      />
     </View>
   );
 }
 
-const s = StyleSheet.create({
-  flex: { flex: 1, backgroundColor: colors.bg },
-  body: { padding: gap.m, paddingBottom: gap.xl, gap: gap.m },
-  head: { backgroundColor: colors.card, borderRadius: radius.card, padding: gap.l, borderWidth: 1, borderColor: colors.border },
-  title: { fontSize: 19, fontWeight: '800', color: colors.ink },
-  total: { fontSize: 13, color: colors.muted, marginTop: 4 },
-  section: { backgroundColor: colors.card, borderRadius: radius.card, padding: gap.l, borderWidth: 1, borderColor: colors.border },
-  sectionTitle: { fontSize: 12, fontWeight: '700', color: colors.muted, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: gap.s },
-  variant: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: colors.border },
-  variantOn: { backgroundColor: colors.creamBar, borderRadius: 8, paddingHorizontal: gap.s },
-  variantName: { color: colors.text, fontSize: 14, fontWeight: '600' },
-  variantQty: { fontSize: 14, fontWeight: '800' },
-  muted: { color: colors.muted, fontSize: 13 },
-  seg: { flexDirection: 'row', gap: 8 },
-  segBtn: { flex: 1, paddingVertical: 10, borderRadius: radius.input, borderWidth: 1, borderColor: colors.border, alignItems: 'center', backgroundColor: '#fff' },
-  segIn: { backgroundColor: colors.ok, borderColor: colors.ok },
-  segOut: { backgroundColor: colors.bad, borderColor: colors.bad },
-  segTxt: { color: colors.muted, fontWeight: '700' },
-  fieldLabel: { fontSize: 12, fontWeight: '600', color: colors.text },
-  input: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.input, paddingHorizontal: gap.m, paddingVertical: 11, fontSize: 15, color: colors.text, marginTop: 6, backgroundColor: '#fff' },
-  save: { marginTop: gap.l, borderRadius: radius.input, paddingVertical: 14, alignItems: 'center', backgroundColor: colors.ok },
-  saveTxt: { color: '#fff', fontWeight: '800', fontSize: 15 },
+const st = StyleSheet.create({
+  root: { flex: 1, backgroundColor: app.canvas },
+  scroll: { padding: app.sp4, paddingBottom: app.sp10, gap: app.sp3 },
+
+  head: { padding: app.sp5 },
+  itemName: { ...txt.h1 },
+  totalRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: app.sp3 },
+  totalLbl: { ...txt.caption },
+  totalVal: { fontSize: 30, fontFamily: app.serif },
+
+  variants: { padding: app.sp4, gap: app.sp1 },
+  variant: {
+    flexDirection: 'row', alignItems: 'center', gap: app.sp2,
+    paddingVertical: app.sp3, paddingHorizontal: app.sp2, borderRadius: 12,
+  },
+  variantOn: { backgroundColor: app.coralTint },
+  variantName: { flex: 1, fontSize: 14, color: app.ink2, fontFamily: app.semi },
+  variantQty: { fontSize: 17, fontFamily: app.serif },
+
+  adjust: { padding: app.sp5 },
+  seg: {
+    flexDirection: 'row', marginTop: app.sp3, marginBottom: app.sp2,
+    backgroundColor: app.surfaceSunken, borderRadius: 13, padding: 4,
+  },
+  segBtn: { flex: 1, paddingVertical: 10, alignItems: 'center', borderRadius: 10 },
+  segBtnOn: { backgroundColor: app.surface, ...app.card },
+  segTxt: { fontSize: 13.5, color: app.ink3, fontFamily: app.bold },
+  segTxtOn: { color: app.ink },
+
+  lbl: { ...txt.label, marginTop: app.sp3, marginBottom: 6 },
+  inp: {
+    height: 50, borderRadius: 14, paddingHorizontal: app.sp4,
+    borderWidth: 1.5, borderColor: app.hair, backgroundColor: app.surfaceSunken,
+  },
+  inpOn: { borderColor: app.coral, backgroundColor: '#fff' },
+  input: { flex: 1, height: '100%', fontSize: 15, color: app.ink, fontFamily: app.semi },
+
+  submit: {
+    height: 54, borderRadius: 16, backgroundColor: app.coral,
+    alignItems: 'center', justifyContent: 'center',
+    shadowColor: app.coral, shadowOpacity: 0.3, shadowRadius: 12, shadowOffset: { width: 0, height: 7 }, elevation: 6,
+  },
+  submitRow: { flexDirection: 'row', alignItems: 'center', gap: app.sp2 },
+  submitTxt: { ...txt.button },
 });

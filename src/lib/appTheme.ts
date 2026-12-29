@@ -41,6 +41,7 @@ export const app = {
   line: '#E5DFD5',
 
   /* type */
+  reg: 'DMSans_400Regular',
   serif: 'InstrumentSerif_400Regular',
   sans: 'DMSans_400Regular',
   med: 'DMSans_500Medium',
@@ -69,7 +70,36 @@ export const app = {
   }) as object,
 };
 
-/** Money / count formatting in Indian locale, compact for tiny screens. */
+/**
+ * ONE typography system for the whole app.
+ * CRITICAL (Android): a custom font face already carries its weight, so these
+ * presets set fontFamily ONLY — never fontWeight alongside it (that combination
+ * makes Android fall back to the system font, which is the "font didn't change" bug).
+ */
+export const font = {
+  reg: 'DMSans_400Regular',
+  med: 'DMSans_500Medium',
+  semi: 'DMSans_600SemiBold',
+  bold: 'DMSans_700Bold',
+  serif: 'InstrumentSerif_400Regular',
+} as const;
+
+export const txt = {
+  display:   { fontFamily: font.serif, fontSize: 34, letterSpacing: -0.6, color: app.ink, lineHeight: 38 },
+  displaySm: { fontFamily: font.serif, fontSize: 26, letterSpacing: -0.4, color: app.ink, lineHeight: 30 },
+  number:    { fontFamily: font.serif, fontSize: 42, letterSpacing: -1, color: app.ink, lineHeight: 46 },
+  numberSm:  { fontFamily: font.serif, fontSize: 26, letterSpacing: -0.3, color: app.ink, lineHeight: 30 },
+  h1:        { fontFamily: font.bold, fontSize: 22, letterSpacing: -0.2, color: app.ink },
+  h2:        { fontFamily: font.bold, fontSize: 16, color: app.ink },
+  body:      { fontFamily: font.med, fontSize: 14.5, color: app.ink2, lineHeight: 21 },
+  bodySemi:  { fontFamily: font.bold, fontSize: 14, color: app.ink },
+  label:     { fontFamily: font.semi, fontSize: 12.5, color: app.ink2, letterSpacing: 0.2 },
+  overline:  { fontFamily: font.bold, fontSize: 11.5, letterSpacing: 1.1, textTransform: 'uppercase' as const, color: app.ink3 },
+  caption:   { fontFamily: font.med, fontSize: 12, color: app.ink4 },
+  button:    { fontFamily: font.bold, fontSize: 15.5, color: '#fff', letterSpacing: 0.3 },
+};
+
+/* Money / count formatting in Indian locale, compact for tiny screens. */
 export function fmtMoney(n: number): string {
   const v = Number(n || 0);
   if (Math.abs(v) >= 1e7) return `${(v / 1e7).toFixed(2)} Cr`;

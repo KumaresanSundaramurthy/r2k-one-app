@@ -52,11 +52,39 @@ const TOKEN = process.argv[2] || '';
   await p.evaluate(() => window.scrollTo(0, 0));
   await p.waitForTimeout(600);
 
-  // dock click test: from home, tap the Moves tab item
-  const dock = await p.$('[aria-label="Moves"]');
-  if (dock) { await dock.click(); await p.waitForTimeout(3500); }
-  await p.screenshot({ path: `${OUT}/v_dockclick.png` });
-  console.log('after dock click url:', p.url());
+  // dock click test: go to Account tab (no IDs should show)
+  const acct = await p.$('[aria-label="Account"]');
+  if (acct) { await acct.click(); await p.waitForTimeout(2500); }
+  await p.screenshot({ path: `${OUT}/v_account.png` });
+  console.log('after account click url:', p.url());
+
+  // back to dashboard: assert the app font is actually applied (computed styles)
+  await p.evaluate(() => window.scrollTo(0, 0));
+  const home = await p.$('[aria-label="Home"]');
+  if (home) { await home.click(); await p.waitForTimeout(2500); }
+  const fontAudit = await p.evaluate(() => {
+    const els = Array.from(document.querySelectorAll('div,span')).slice(0, 400);
+    let dm = 0, serif = 0, sys = 0;
+    for (const el of els) {
+      const ff = getComputedStyle(el).fontFamily || '';
+      if (!el.textContent || !el.textContent.trim()) continue;
+      if (/DMSans/.test(ff)) dm++;
+      else if (/InstrumentSerif/.test(ff)) serif++;
+      else sys++;
+    }
+    return { dm, serif, sys };
+  });
+  console.log('font audit (text nodes):', JSON.stringify(fontAudit));
+  await p.screenshot({ path: `${OUT}/v_dash2.png`, fullPage: false });
+
+  // product detail screen (new design)
+  const p3 = await ctx.newPage();
+  await p3.goto(BASE + '/product/1?name=Test%20Bearing', { waitUntil: 'load', timeout: 90000 });
+  await p3.waitForTimeout(6000);
+  await p3.screenshot({ path: `${OUT}/v_product.png` });
+  console.log('product url:', p3.url());
+  await p3.close();
+
   await ctx.close();
 
   await browser.close();

@@ -91,8 +91,9 @@ async function request(path: string, opts: { method?: string; query?: Record<str
 /* -- Auth -- */
 
 export type Session = {
-  User: { UserUID: number; RoleUID: number; UserName: string; FullName: string };
-  Org: { OrgUID: number; OrgName: string; OrgToken: string; BranchUID: number };
+  User: { UserUID: number; RoleUID: number; UserName: string; FullName: string; EmailAddress: string; RoleName: string };
+  Org: { OrgUID: number; OrgName: string; OrgToken: string; BranchUID: number; BranchName: string };
+  Subscription: { PlanName: string; Status: string; EndDate: string } | null;
   GenSettings: Record<string, any>;
 };
 
@@ -227,6 +228,85 @@ export async function getStockPage(session: Session, pageNo: number, filter: Rec
   };
 }
 
+/* -- Transactions (Invoices, Purchase, Delivery Challan, Sales Return …) -- */
+
+export type TransRow = {
+  TransUID: number;
+  UniqueNumber: string;
+  /** COALESCE(CustomerName, VendorName) returned as PartyName by the API */
+  PartyName?: string;
+  NetAmount: number;
+  PaidAmount?: number;
+  /** Ts.DocStatus aliased as Status by the API */
+  Status: string;
+  TransDate: string;
+};
+
+export type TransFilter = {
+  DateFrom?: string;
+  DateTo?: string;
+  Name?: string;
+  Status?: string;
+  [k: string]: unknown;
+};
+
+/**
+ * Fetches a paginated list from any transaction module.
+ * @param session - active session
+ * @param moduleUID - 103 Invoice, 105 Purchase, 106 Sales Return, 112 Delivery Challan, 114 Expense
+ * @param pageNo - 1-based page number
+ * @param filter - TransFilter fields (DateFrom/DateTo in YYYY-MM-DD)
+ * @param rowLimit - rows per page (default 25)
+ * @returns rows, total, pageNo, rowLimit
+ */
+export async function getTransPage(
+  session: Session,
+  moduleUID: number,
+  pageNo: number,
+  filter: TransFilter,
+  rowLimit = 25,
+) {
+  const r = await request(`api/transactions/getPageDetails/${moduleUID}/${pageNo}`, {
+    query: { ...ctx(session), RowLimit: rowLimit, Filter: filter },
+  });
+  return {
+    rows: (r.Data ?? []) as TransRow[],
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+    rowLimit: Number(r.RowLimit ?? rowLimit),
+  };
+}
+
+export type ExpenseRow = {
+  ExpenseUID: number;
+  ExpenseNumber: string;
+  ExpenseDate: string;
+  NetAmount: number;
+  CategoryName?: string;
+  Notes?: string;
+  DocStatus: string;
+};
+
+/**
+ * Fetches a paginated expense list.
+ * @param session - active session
+ * @param pageNo - 1-based page number
+ * @param filter - TransFilter fields (DateFrom/DateTo in YYYY-MM-DD, Name matches number/category/notes)
+ * @param rowLimit - rows per page (default 25)
+ * @returns rows, total, pageNo, rowLimit
+ */
+export async function getExpensePage(session: Session, pageNo: number, filter: TransFilter, rowLimit = 25) {
+  const r = await request(`api/expenses/getPageDetails/${pageNo}`, {
+    query: { ...ctx(session), RowLimit: rowLimit, Filter: filter },
+  });
+  return {
+    rows: (r.Data ?? []) as ExpenseRow[],
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+    rowLimit: Number(r.RowLimit ?? rowLimit),
+  };
+}
+
 export async function getTimelinePage(session: Session, pageNo: number, filter: Record<string, unknown>, rowLimit = 25) {
   const r = await request(`api/inventory/timeline/getPageDetails/${pageNo}`, {
     query: { ...ctx(session), RowLimit: rowLimit, Filter: filter },
@@ -262,4 +342,272 @@ export async function stockAdjust(
     body: { ...ctx(session), ...body },
   });
   return (r.Stats ?? {}) as Record<string, number>;
+}
+
+/* ── Invoices (module 103) ── */
+
+export type InvoiceRow = {
+  TransUID: number | string;
+  TransToken?: string;
+  PartyUID?: number | string;
+  UniqueNumber?: string | null;
+  TransNumber?: number | string;
+  TransDate: string;
+  Status: string;
+  NetAmount: number | string;
+  PaidAmount?: number | string;
+  PartyName?: string | null;
+  PartyArea?: string | null;
+  MobileNumber?: string | null;
+  ValidityDate?: string | null;
+  PaymentCount?: number | string;
+  PaymentModes?: string | null;
+  PayBankName?: string | null;
+  DocType?: string | null;
+  AttachmentCount?: number | string;
+};
+
+export type InvoiceFilter = {
+  Name?: string;
+  Status?: string;
+  DateFrom?: string;
+  DateTo?: string;
+  PaymentStatus?: string;
+  PaymentMode?: string;
+  PartyUID?: number | string;
+  SortBy?: string;
+  SortDir?: string;
+};
+
+export type InvoiceSummaryStat = { count: number; amount: number };
+
+export type InvoicePaymentType = {
+  PaymentTypeUID: number | string;
+  Name: string;
+  Code?: string;
+  IsCash?: number | string;
+};
+
+export type InvoiceBankAccount = {
+  BankAccountUID: number | string;
+  AccountName?: string | null;
+  BankName?: string | null;
+  AccountNumber?: string | null;
+  IFSC?: string | null;
+  BranchName?: string | null;
+  UPIId?: string | null;
+  IsDefault?: number | string;
+  IsCash?: number | string;
+};
+
+export type InvoicePageData = {
+  RowLimit?: number;
+  SavedDateRange?: string;
+  SavedDateLabel?: string;
+  SavedDateFrom?: string;
+  SavedDateTo?: string;
+  InitTab?: string;
+  InitSearch?: string;
+  InitFilter?: InvoiceFilter;
+  SummaryStats?: Record<string, InvoiceSummaryStat>;
+  PaymentTypes?: InvoicePaymentType[];
+  BankAccounts?: InvoiceBankAccount[];
+};
+
+export type InvoicePrefix = {
+  PrefixUID: number | string;
+  Name: string;
+  IncludeFiscalYear?: number | string;
+  FiscalYearFormat?: string;
+  IncludeShortName?: number | string;
+  ShortName?: string;
+  Separator?: string;
+  NumberPadding?: number | string;
+  IsDefault?: number | string;
+};
+
+export type InvoiceTax = {
+  TaxDetailsUID: number | string;
+  TaxName?: string;
+  Percentage: number | string;
+  CGST?: number | string;
+  SGST?: number | string;
+  IGST?: number | string;
+};
+
+export type InvoiceAddress = {
+  Line1?: string | null;
+  Line2?: string | null;
+  Pincode?: string | null;
+  City?: string | null;
+  State?: string | null;
+  StateText?: string | null;
+};
+
+export type InvoiceCustomer = {
+  id: number;
+  text?: string;
+  name: string;
+  area?: string;
+  gstin?: string;
+  mobile?: string;
+  balance?: number;
+  balanceType?: string;
+  address?: InvoiceAddress;
+};
+
+export type InvoiceProduct = {
+  id: number;
+  text?: string;
+  itemName: string;
+  productType?: string;
+  unitPrice: number;
+  taxAmount?: number;
+  sellingPrice: number;
+  purchasePrice?: number;
+  mrp?: number;
+  purchasePriceIsIncl?: boolean;
+  availableQuantity?: number;
+  hsnCode?: string | null;
+  categoryUID?: number | null;
+  categoryName?: string;
+  partNumber?: string;
+  taxPercent: number;
+  cgstPercent: number;
+  sgstPercent: number;
+  igstPercent: number;
+  discount?: number;
+  discountType?: string;
+  primaryUnit?: string;
+  description?: string;
+  isComboItem?: number;
+  comboItemCount?: number;
+  IsBrandApplicable?: number;
+};
+
+export type InvoiceFormData = {
+  PrefixData?: InvoicePrefix[];
+  NextNumberMap?: Record<string, number>;
+  DispatchAddresses?: Array<Record<string, any>>;
+  DispatchAddress?: Record<string, any> | null;
+  TaxList?: InvoiceTax[];
+  PaymentTypes?: InvoicePaymentType[];
+  BankAccounts?: InvoiceBankAccount[];
+  InvoiceDueDays?: number;
+  DefaultDueDays?: number;
+  DefaultDueDate?: string;
+  IsEditMode?: boolean;
+  InvData?: Record<string, any>;
+  InvItems?: Array<Record<string, any>>;
+  CustAddr?: Record<string, any> | null;
+  InvAttachments?: Array<Record<string, any>>;
+  TransactionCharges?: Array<Record<string, any>>;
+  HasSalesReturns?: boolean;
+};
+
+/** List screen bootstrap: saved date range, initial tab/filter, stats, payment types and banks. */
+export async function getInvoicePageData(session: Session, opts: { tab?: string; search?: string } = {}): Promise<InvoicePageData> {
+  const r = await request('api/invoices/getPageData', {
+    query: { ...ctx(session), tab: opts.tab, search: opts.search },
+  });
+  return r as unknown as InvoicePageData;
+}
+
+/** One page of invoices. ShowStats asks the API for the status summary even when the org hides stats. */
+export async function getInvoicePage(session: Session, pageNo: number, filter: InvoiceFilter, rowLimit = 25) {
+  const r = await request(`api/transactions/getPageDetails/103/${pageNo}`, {
+    query: { ...ctx(session), RowLimit: rowLimit, ShowStats: 1, Filter: filter },
+  });
+  return {
+    rows: (r.Data ?? []) as InvoiceRow[],
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+    rowLimit: Number(r.RowLimit ?? rowLimit),
+    summaryStats: (r.SummaryStats ?? {}) as Record<string, InvoiceSummaryStat>,
+  };
+}
+
+/** New or edit invoice form data (prefixes, taxes, payment types, banks, the invoice and its lines). */
+export async function getInvoiceFormData(session: Session, transUID = 0): Promise<InvoiceFormData> {
+  const r = await request('api/invoices/getFormData', {
+    query: { ...ctx(session), TransUID: transUID },
+  });
+  return r as unknown as InvoiceFormData;
+}
+
+/** Customer picker (name/area/mobile/GSTIN search). Adds gstin + address when present. */
+export async function searchInvoiceCustomers(session: Session, term: string): Promise<InvoiceCustomer[]> {
+  const r = await request('api/transactions/searchCustomers', {
+    query: { orgId: session.Org.OrgUID, term: term.trim() },
+  });
+  const lists = (r.Lists ?? []) as Array<Record<string, any>>;
+  return lists.map((c) => ({
+    id: Number(c.id ?? 0),
+    text: c.text,
+    name: String(c.name ?? c.text ?? 'Customer'),
+    area: c.area ?? '',
+    gstin: String(c.gstin ?? ''),
+    balance: Number(c.balance ?? 0),
+    balanceType: c.balanceType,
+    address: c.address,
+  }));
+}
+
+/** Product picker for invoice lines (price is tax-exclusive unitPrice / tax-inclusive sellingPrice). */
+export async function searchInvoiceProducts(session: Session, term: string, categoryUID = 0): Promise<InvoiceProduct[]> {
+  const r = await request('api/transactions/searchTransProducts', {
+    query: { orgId: session.Org.OrgUID, term: term.trim(), categuid: categoryUID },
+  });
+  return ((r.Lists ?? []) as InvoiceProduct[]).map((p) => ({
+    ...p,
+    id: Number(p.id),
+    unitPrice: Number(p.unitPrice ?? 0),
+    sellingPrice: Number(p.sellingPrice ?? 0),
+    taxPercent: Number(p.taxPercent ?? 0),
+    cgstPercent: Number(p.cgstPercent ?? 0),
+    sgstPercent: Number(p.sgstPercent ?? 0),
+    igstPercent: Number(p.igstPercent ?? 0),
+  }));
+}
+
+/** Create (addInvoice) or update (updateInvoice). Returns the saved invoice uid. */
+export async function saveInvoice(session: Session, payload: Record<string, unknown>, transUID?: number) {
+  const path = transUID && transUID > 0 ? 'api/invoices/updateInvoice' : 'api/invoices/addInvoice';
+  const r = await request(path, {
+    body: { ...ctx(session), ...(transUID && transUID > 0 ? { TransUID: transUID } : {}), ...payload },
+  });
+  return {
+    transUID: Number(r.TransUID ?? transUID ?? 0),
+    token: String(r.Token ?? ''),
+    message: String(r.Message ?? ''),
+  };
+}
+
+export async function recordInvoicePayment(
+  session: Session,
+  body: {
+    TransUID: number;
+    PaymentTypeUID: number;
+    Amount: number;
+    PaymentDate?: string;
+    BankAccountUID?: number | null;
+    ReferenceNo?: string;
+    Notes?: string;
+  },
+) {
+  return request('api/invoices/recordInvoicePayment', { body: { ...ctx(session), ...body } });
+}
+
+export async function updateInvoiceStatus(
+  session: Session,
+  body: { TransUID: number; Status: string; CancelReason?: string; CancelPaymentAction?: string },
+) {
+  return request('api/invoices/updateInvoiceStatus', { body: { ...ctx(session), ...body } });
+}
+
+export async function deleteInvoice(
+  session: Session,
+  body: { TransUID: number; CancelPaymentAction?: string },
+) {
+  return request('api/invoices/deleteInvoice', { body: { ...ctx(session), ...body } });
 }

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, View, ViewStyle,
+  ActivityIndicator, Animated, Easing, Pressable, StyleSheet, View, ViewStyle,
 } from 'react-native';
+import { T } from '@/lib/T';
 import * as Haptics from 'expo-haptics';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -61,10 +62,10 @@ export function Card({ children, style }: { children: React.ReactNode; style?: V
 export function Section({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
   return (
     <View style={st.sectionRow}>
-      <Text style={st.sectionTitle}>{title}</Text>
+      <T style={st.sectionTitle}>{title}</T>
       {!!action && (
         <Tap onPress={onAction} haptic={false} style={st.sectionActionWrap}>
-          <Text style={st.sectionAction}>{action}</Text>
+          <T style={st.sectionAction}>{action}</T>
           <Ionicons name="chevron-forward" size={13} color={app.coral} />
         </Tap>
       )}
@@ -78,13 +79,21 @@ export function KpiTile({ label, value, sub, accent, icon, index = 0 }: {
 }) {
   return (
     <Reveal delay={120 + index * 70} style={st.kpiWrap}>
-      <View style={st.kpi}>
-        <View style={[st.kpiIcon, { backgroundColor: accent.bg }]}>
+      <View style={[st.kpi, { backgroundColor: accent.bg }]}>
+        <View style={st.kpiIconWrap}>
           <Ionicons name={icon as never} size={17} color={accent.fg} />
         </View>
-        <Text style={st.kpiLabel}>{label}</Text>
-        <Text style={st.kpiValue} numberOfLines={1}>{value}</Text>
-        {!!sub && <Text style={[st.kpiSub, { color: accent.fg }]}>{sub}</Text>}
+        <View style={st.kpiContent}>
+          <T style={st.kpiValue} numberOfLines={1}>{value}</T>
+          <View style={st.kpiMeta}>
+            <T style={st.kpiLabel} numberOfLines={1}>{label}</T>
+            {!!sub && (
+              <View style={[st.kpiSubPill, { backgroundColor: accent.fg + '1F' }]}>
+                <T style={[st.kpiSub, { color: accent.fg }]}>{sub}</T>
+              </View>
+            )}
+          </View>
+        </View>
       </View>
     </Reveal>
   );
@@ -108,7 +117,7 @@ export function Skeleton({ w = '100%', h = 16, r = 8, style }: { w?: number | st
 export function Pill({ text, tone }: { text: string; tone: { bg: string; fg: string } }) {
   return (
     <View style={[st.pill, { backgroundColor: tone.bg }]}>
-      <Text style={[st.pillTxt, { color: tone.fg }]}>{text}</Text>
+      <T style={[st.pillTxt, { color: tone.fg }]}>{text}</T>
     </View>
   );
 }
@@ -124,7 +133,7 @@ export function PrimaryButton({ label, onPress, busy, disabled, icon = 'arrow-fo
           ? <ActivityIndicator color="#fff" />
           : (
             <View style={st.btnRow}>
-              <Text style={st.btnTxt}>{label}</Text>
+              <T style={st.btnTxt}>{label}</T>
               <Ionicons name={icon as never} size={18} color="#fff" />
             </View>
           )}
@@ -142,22 +151,34 @@ const st = StyleSheet.create({
     ...app.card,
   },
   sectionRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginTop: app.sp6, marginBottom: app.sp2, paddingHorizontal: 2 },
-  sectionTitle: { fontSize: 12, fontWeight: '700', letterSpacing: 1.1, textTransform: 'uppercase', color: app.ink3, fontFamily: app.semi },
+  sectionTitle: { fontSize: 12, letterSpacing: 1.1, textTransform: 'uppercase', color: app.ink3, fontFamily: app.semi },
   sectionActionWrap: { flexDirection: 'row', alignItems: 'center', gap: 2, padding: 4 },
-  sectionAction: { fontSize: 12.5, fontWeight: '700', color: app.coral, fontFamily: app.semi },
+  sectionAction: { fontSize: 12.5, color: app.coral, fontFamily: app.semi },
 
   kpiWrap: { flexBasis: '47.5%', flexGrow: 1 },
   kpi: {
-    backgroundColor: app.surface, borderRadius: app.rLg, borderWidth: 1, borderColor: app.hair,
-    padding: app.sp4, gap: 6, ...app.card,
+    borderRadius: app.rLg, borderWidth: 0,
+    padding: app.sp3,
+    flexDirection: 'row', alignItems: 'center', gap: app.sp3,
+    overflow: 'hidden', ...app.card,
   },
-  kpiIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
-  kpiLabel: { fontSize: 12, fontWeight: '600', color: app.ink3, fontFamily: app.semi },
-  kpiValue: { fontSize: 26, fontFamily: app.serif, color: app.ink, letterSpacing: -0.3 },
-  kpiSub: { fontSize: 11.5, fontWeight: '700', fontFamily: app.semi },
+  kpiIconWrap: {
+    width: 38, height: 38, borderRadius: 12, flexShrink: 0,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2,
+  },
+  kpiContent: { flex: 1, minWidth: 0 },
+  kpiValue: { fontSize: 22, fontFamily: app.serif, color: app.ink, letterSpacing: -0.4 },
+  kpiMeta: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 2, flexWrap: 'wrap' },
+  kpiLabel: { fontSize: 11, color: app.ink3, fontFamily: app.semi },
+  kpiSubPill: {
+    borderRadius: app.pill, paddingHorizontal: 6, paddingVertical: 2,
+  },
+  kpiSub: { fontSize: 10.5, fontFamily: app.bold },
 
   pill: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: app.pill },
-  pillTxt: { fontSize: 10.5, fontWeight: '800', fontFamily: app.bold, letterSpacing: 0.2 },
+  pillTxt: { fontSize: 10.5, fontFamily: app.bold, letterSpacing: 0.2 },
 
   btn: { borderRadius: 16 },
   btnInner: {
@@ -166,5 +187,5 @@ const st = StyleSheet.create({
     shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 6,
   },
   btnRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  btnTxt: { color: '#fff', fontSize: 15.5, fontWeight: '700', fontFamily: app.bold, letterSpacing: 0.3 },
+  btnTxt: { color: '#fff', fontSize: 15.5, fontFamily: app.bold, letterSpacing: 0.3 },
 });

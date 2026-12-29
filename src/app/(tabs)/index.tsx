@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { T } from '@/lib/T';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from 'expo-router';
 
@@ -77,12 +78,12 @@ export default function Dashboard() {
           <Reveal>
             <View style={st.head}>
               <View style={{ flex: 1 }}>
-                <Text style={st.hello}>{greeting()},</Text>
-                <Text style={st.name} numberOfLines={1}>{first}.</Text>
-                <Text style={st.date}>{dateStr}</Text>
+                <T style={st.hello}>{greeting()},</T>
+                <T style={st.name} numberOfLines={1}>{first}.</T>
+                <T style={st.date}>{dateStr}</T>
               </View>
-              <Tap onPress={() => router.push('/(tabs)/me')} haptic={false} style={st.avatar}>
-                <Text style={st.avatarTxt}>{(first[0] || 'R').toUpperCase()}</Text>
+              <Tap onPress={() => router.push('/me')} haptic={false} style={st.avatar}>
+                <T style={st.avatarTxt}>{(first[0] || 'R').toUpperCase()}</T>
               </Tap>
             </View>
           </Reveal>
@@ -92,9 +93,9 @@ export default function Dashboard() {
             <Card style={st.hero}>
               <View style={st.heroTop}>
                 <View>
-                  <Text style={st.heroLabel}>Today&apos;s sales</Text>
+                  <T style={st.heroLabel}>Today&apos;s sales</T>
                   {kpis ? (
-                    <Text style={st.heroValue}>₹{fmtMoney(kpis.TodaySales.total)}</Text>
+                    <T style={st.heroValue}>₹{fmtMoney(kpis.TodaySales.total)}</T>
                   ) : (
                     <Skeleton w={180} h={42} style={{ marginTop: 6 }} />
                   )}
@@ -117,9 +118,9 @@ export default function Dashboard() {
                 {trend !== null && (
                   <View style={[st.trend, { backgroundColor: trend >= 0 ? app.greenTint : app.redTint }]}>
                     <Ionicons name={trend >= 0 ? 'trending-up' : 'trending-down'} size={13} color={trend >= 0 ? app.green : app.red} />
-                    <Text style={[st.trendTxt, { color: trend >= 0 ? app.green : app.red }]}>
+                    <T style={[st.trendTxt, { color: trend >= 0 ? app.green : app.red }]}>
                       {Math.abs(trend).toFixed(0)}%
-                    </Text>
+                    </T>
                   </View>
                 )}
               </View>
@@ -155,18 +156,18 @@ export default function Dashboard() {
             />
           </View>
 
-          {/* Quick actions */}
+          {/* Quick actions — compact one-line cards (icon + label inline, never wraps) */}
           <Section title="Quick actions" />
           <Reveal delay={100}>
             <View style={st.actions}>
-              <QuickAction icon="cube-outline" label="Stock" bg={app.coral} onPress={() => router.push('/(tabs)/stock')} />
-              <QuickAction icon="swap-vertical-outline" label="Movements" bg={app.violet} onPress={() => router.push('/(tabs)/moves')} />
-              <QuickAction icon="search-outline" label="Find item" bg={app.ink} onPress={() => router.push('/(tabs)/stock')} />
+              <QuickAction icon="cube-outline" label="Stock" tint={app.coralTint} fg={app.coralDeep} onPress={() => router.push('/stock')} />
+              <QuickAction icon="swap-vertical-outline" label="Movements" tint={app.violetTint} fg={app.violet} onPress={() => router.push('/moves')} />
+              <QuickAction icon="search-outline" label="Find item" tint={app.tealTint} fg={app.teal} onPress={() => router.push('/stock')} />
             </View>
           </Reveal>
 
           {/* Recent transactions */}
-          <Section title="Jump back in" action="View all" onAction={() => router.push('/(tabs)/moves')} />
+          <Section title="Jump back in" action="View all" onAction={() => router.push('/moves')} />
           <Reveal delay={120}>
             <Card style={st.recentCard}>
               {!recent && !refreshing && Array.from({ length: 4 }).map((_, i) => (
@@ -183,28 +184,28 @@ export default function Dashboard() {
                 const meta = TX_ICON[t.TransType] ?? { name: 'document-text-outline', bg: app.surfaceSunken, fg: app.ink3 };
                 const tone = DOC_TONE[t.DocStatus] ?? DOC_TONE.Draft;
                 return (
-                  <Pressable key={`${t.UniqueNumber}-${i}`} onPress={() => router.push('/(tabs)/moves')}>
+                  <Pressable key={`${t.UniqueNumber}-${i}`} onPress={() => router.push('/moves')}>
                     <View style={[st.tx, i > 0 && st.txDivided]}>
                       <View style={[st.txIcon, { backgroundColor: meta.bg }]}>
                         <Ionicons name={meta.name as never} size={18} color={meta.fg} />
                       </View>
                       <View style={st.txMain}>
-                        <Text style={st.txParty} numberOfLines={1}>{t.Name || t.TransType}</Text>
-                        <Text style={st.txMeta}>{t.UniqueNumber} · {String(t.TransDate ?? '').slice(0, 10)}</Text>
+                        <T style={st.txParty} numberOfLines={1}>{t.Name || t.TransType}</T>
+                        <T style={st.txMeta}>{t.UniqueNumber} · {String(t.TransDate ?? '').slice(0, 10)}</T>
                       </View>
                       <View style={st.txRight}>
-                        <Text style={st.txAmt}>₹{fmtMoney(Number(t.NetAmount))}</Text>
+                        <T style={st.txAmt}>₹{fmtMoney(Number(t.NetAmount))}</T>
                         <Pill text={String(t.DocStatus)} tone={tone} />
                       </View>
                     </View>
                   </Pressable>
                 );
               })}
-              {recent && recent.length === 0 && <Text style={st.empty}>No transactions yet this year.</Text>}
+              {recent && recent.length === 0 && <T style={st.empty}>No transactions yet this year.</T>}
             </Card>
           </Reveal>
 
-          <Text style={st.footer}>R2K Enterprises · {session?.Org.OrgName}</Text>
+          <T style={st.footer}>R2K Enterprises · {session?.Org.OrgName}</T>
         </ScrollView>
       </SafeAreaView>
     </View>
@@ -223,20 +224,20 @@ function Bar({ label, value, h, color, dark }: { label: string; value: string; h
       <View style={st.barTrack}>
         <View style={[st.barFill, { height: `${Math.round(h * 100)}%`, backgroundColor: color }]} />
       </View>
-      <Text style={st.barVal}>{value}</Text>
-      <Text style={st.barLbl}>{label}</Text>
+      <T style={st.barVal}>{value}</T>
+      <T style={st.barLbl}>{label}</T>
     </View>
   );
 }
 
-function QuickAction({ icon, label, bg, onPress }: { icon: string; label: string; bg: string; onPress: () => void }) {
+function QuickAction({ icon, label, tint, fg, onPress }: { icon: string; label: string; tint: string; fg: string; onPress: () => void }) {
   return (
-    <Tap onPress={onPress} style={st.qaWrap}>
+    <Tap onPress={onPress} style={st.qaWrap} label={label}>
       <View style={st.qa}>
-        <View style={[st.qaIcon, { backgroundColor: bg }]}>
-          <Ionicons name={icon as never} size={20} color="#fff" />
+        <View style={[st.qaIcon, { backgroundColor: tint }]}>
+          <Ionicons name={icon as never} size={18} color={fg} />
         </View>
-        <Text style={st.qaLbl}>{label}</Text>
+        <T style={st.qaLbl} numberOfLines={1}>{label}</T>
       </View>
     </Tap>
   );
@@ -256,27 +257,28 @@ const st = StyleSheet.create({
 
   hero: { padding: app.sp5 },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  heroLabel: { fontSize: 12.5, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', color: app.ink3, fontFamily: app.semi },
+  heroLabel: { fontSize: 12.5, letterSpacing: 0.8, textTransform: 'uppercase', color: app.ink3, fontFamily: app.semi },
   heroValue: { fontSize: 42, fontFamily: app.serif, color: app.ink, letterSpacing: -1, marginTop: 4 },
 
   barsRow: { flexDirection: 'row', alignItems: 'flex-end', gap: app.sp3, marginTop: app.sp5 },
   barCol: { flex: 1 },
   barTrack: { height: 64, justifyContent: 'flex-end', borderRadius: 8, overflow: 'hidden' },
   barFill: { borderRadius: 8 },
-  barVal: { fontSize: 12, fontWeight: '700', color: app.ink2, fontFamily: app.semi, marginTop: 6 },
+  barVal: { fontSize: 12, color: app.ink2, fontFamily: app.semi, marginTop: 6 },
   barLbl: { fontSize: 11, color: app.ink4, fontFamily: app.med, marginTop: 1 },
   trend: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 10, marginBottom: 2 },
-  trendTxt: { fontSize: 12, fontWeight: '800', fontFamily: app.bold },
+  trendTxt: { fontSize: 12, fontFamily: app.bold },
 
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: app.sp3 },
   actions: { flexDirection: 'row', gap: app.sp3 },
-  qaWrap: { flex: 1 },
+  qaWrap: { flex: 1, minWidth: 0 },
   qa: {
+    flexDirection: 'row', alignItems: 'center', gap: app.sp2,
     backgroundColor: app.surface, borderRadius: app.rLg, borderWidth: 1, borderColor: app.hair,
-    paddingVertical: app.sp4, alignItems: 'center', gap: 8, ...app.card,
+    paddingHorizontal: app.sp3, paddingVertical: app.sp3, ...app.card,
   },
-  qaIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  qaLbl: { fontSize: 12.5, fontWeight: '700', color: app.ink2, fontFamily: app.semi },
+  qaIcon: { width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  qaLbl: { fontSize: 12.5, color: app.ink2, fontFamily: app.bold, flexShrink: 1 },
 
   recentCard: { padding: app.sp2 },
   recentSkeleton: { flexDirection: 'row', alignItems: 'center', gap: app.sp3, padding: app.sp3 },
@@ -284,10 +286,10 @@ const st = StyleSheet.create({
   txDivided: { borderTopWidth: 1, borderTopColor: app.hair },
   txIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   txMain: { flex: 1, minWidth: 0 },
-  txParty: { fontSize: 14, fontWeight: '700', color: app.ink, fontFamily: app.bold },
+  txParty: { fontSize: 14, color: app.ink, fontFamily: app.bold },
   txMeta: { fontSize: 11.5, color: app.ink4, fontFamily: app.med, marginTop: 2 },
   txRight: { alignItems: 'flex-end', gap: 4 },
-  txAmt: { fontSize: 14.5, fontWeight: '800', color: app.ink, fontFamily: app.bold },
+  txAmt: { fontSize: 14.5, color: app.ink, fontFamily: app.bold },
   empty: { textAlign: 'center', color: app.ink4, padding: app.sp6, fontFamily: app.med },
   footer: { textAlign: 'center', color: app.ink4, fontSize: 11.5, marginTop: app.sp6, fontFamily: app.med },
 });

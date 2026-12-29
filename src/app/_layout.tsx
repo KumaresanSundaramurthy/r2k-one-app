@@ -1,5 +1,8 @@
+import { DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold } from '@expo-google-fonts/dm-sans';
+import { InstrumentSerif_400Regular } from '@expo-google-fonts/instrument-serif';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
 import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View, useColorScheme } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -14,10 +17,17 @@ function Gate() {
   const scheme = useColorScheme();
   const pathname = usePathname();
 
-  /* Release the native splash once the auth bootstrap has finished. */
+  /* App fonts load ONCE at the root — every entry path (login or straight to
+     the app via a saved session) gets the R2K typefaces. */
+  const [fontsLoaded] = useFonts({
+    InstrumentSerif_400Regular,
+    DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold,
+  });
+
+  /* Release the native splash once auth bootstrap and fonts are both done. */
   useEffect(() => {
-    if (ready) SplashScreen.hideAsync().catch(() => {});
-  }, [ready]);
+    if (ready && fontsLoaded) SplashScreen.hideAsync().catch(() => {});
+  }, [ready, fontsLoaded]);
 
   /* Login is the only door into the app: any screen hit without a session is
      sent back to login; a signed-in user never sits on the login screen. */
@@ -27,7 +37,7 @@ function Gate() {
     if (session && pathname === '/login') router.replace('/(tabs)');
   }, [ready, session, pathname]);
 
-  if (!ready) {
+  if (!ready || !fontsLoaded) {
     return (
       <View style={styles.splash}>
         <ActivityIndicator size="large" color={colors.primary} />

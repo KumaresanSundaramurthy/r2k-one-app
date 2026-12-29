@@ -1,14 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
-import { DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold } from '@expo-google-fonts/dm-sans';
-import { InstrumentSerif_400Regular } from '@expo-google-fonts/instrument-serif';
 import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
-import { useFonts } from 'expo-font';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Animated, Easing, Image, KeyboardAvoidingView, Platform,
-  Pressable, ScrollView, StyleSheet, Text, TextInput, View,
+  Pressable, ScrollView, StyleSheet, TextInput, View,
 } from 'react-native';
+import { T } from '@/lib/T';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -27,13 +25,10 @@ const DOTS = require('../../assets/images/dots.png');
  * R2K sign-in — the app's own editorial style: warm paper, dot texture,
  * serif display heading with coral brush, floating sheet, spring feedback.
  * Flow mirrors CI3: identify -> (OTP | password) -> session.
+ * Fonts are loaded at the root layout; this screen assumes them.
  */
 export default function Login() {
-  const [fontsLoaded] = useFonts({
-    InstrumentSerif_400Regular,
-    DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold,
-  });
-  return fontsLoaded ? <LoginInner /> : <View style={st.page} />;
+  return <LoginInner />;
 }
 
 function LoginInner() {
@@ -180,21 +175,21 @@ function LoginInner() {
             <Animated.View style={[st.brandRow, riseStyle]}>
               {orgLogo
                 ? <Image source={{ uri: orgLogo }} style={st.brandLogo} accessibilityLabel="R2K logo" />
-                : <View style={st.brandMark}><Text style={st.brandMarkTxt}>R2K</Text></View>}
-              <Text style={st.brandName}>Warehouse</Text>
+                : <View style={st.brandMark}><T style={st.brandMarkTxt}>R2K</T></View>}
+              <T style={st.brandName}>Warehouse</T>
             </Animated.View>
 
             {/* editorial heading */}
             <Animated.View style={[st.head, riseStyle]}>
-              <Text style={st.title}>{step === 'user' ? 'Sign in.' : step === 'verify' && twoStepOrg ? 'Verify.' : 'Welcome back.'}</Text>
+              <T style={st.title}>{step === 'user' ? 'Sign in.' : step === 'verify' && twoStepOrg ? 'Verify.' : 'Welcome back.'}</T>
               <View style={st.brushTrack}>
                 <Animated.View style={[st.brush, { width: progress.interpolate({ inputRange: [0, 1], outputRange: ['18%', '100%'] }) }]} />
               </View>
-              <Text style={st.subtitle}>
+              <T style={st.subtitle}>
                 {step === 'user'
                   ? 'Your stock, your counters — wherever you are.'
                   : user ? `Hi ${user.displayName.split(' ')[0]}, one more step to get in.` : ''}
-              </Text>
+              </T>
             </Animated.View>
 
             {/* sheet */}
@@ -220,14 +215,14 @@ function LoginInner() {
                     <View style={st.userAvatar}>
                       {user.imageUrl
                         ? <Image source={{ uri: user.imageUrl }} style={st.userAvatarImg} accessibilityLabel={`${user.displayName} photo`} />
-                        : <Text style={st.userLetter}>{user.avatarLetter}</Text>}
+                        : <T style={st.userLetter}>{user.avatarLetter}</T>}
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={st.userName} numberOfLines={1}>{user.displayName}</Text>
-                      <Text style={st.userHandle}>@{user.username}</Text>
+                      <T style={st.userName} numberOfLines={1}>{user.displayName}</T>
+                      <T style={st.userHandle}>@{user.username}</T>
                     </View>
                     <Pressable onPress={notYou} hitSlop={10} accessibilityRole="button" accessibilityLabel="Change user">
-                      <Text style={st.notYou}>Not you?</Text>
+                      <T style={st.notYou}>Not you?</T>
                     </Pressable>
                   </View>
 
@@ -256,19 +251,19 @@ function LoginInner() {
                     </>
                   ) : !otpSent ? (
                     <>
-                      <Text style={st.otpDesc}>We&apos;ll text a 6-digit code to your registered email. It stays valid for 5 minutes.</Text>
+                      <T style={st.otpDesc}>We&apos;ll text a 6-digit code to your registered email. It stays valid for 5 minutes.</T>
                       <AlertText text={step2Error} />
                       <BigBtn label="Send OTP" icon="paper-plane-outline" busy={busy === 'sendOtp'} onPress={onSendOtp} />
                     </>
                   ) : (
                     <>
-                      <Text style={st.otpDescSent}>Code sent! Check your inbox.</Text>
+                      <T style={st.otpDescSent}>Code sent! Check your inbox.</T>
                       <FieldLabel text="Enter OTP" />
                       <OtpRow value={otp} onChange={setOtp} onSubmit={onVerifyOtp} />
                       <View style={st.resendRow}>
-                        <Text style={st.countdown}>{cooldown > 0 ? `Resend in ${cooldown}s` : ''}</Text>
+                        <T style={st.countdown}>{cooldown > 0 ? `Resend in ${cooldown}s` : ''}</T>
                         <Pressable onPress={cooldown === 0 ? onSendOtp : undefined} disabled={cooldown > 0 || busy === 'sendOtp'} hitSlop={8} accessibilityRole="button">
-                          <Text style={[st.resend, (cooldown > 0 || busy === 'sendOtp') && st.resendOff]}>Resend OTP</Text>
+                          <T style={[st.resend, (cooldown > 0 || busy === 'sendOtp') && st.resendOff]}>Resend OTP</T>
                         </Pressable>
                       </View>
                       <AlertText text={step2Error} />
@@ -281,7 +276,7 @@ function LoginInner() {
 
             <View style={st.trust}>
               <Ionicons name="lock-closed" size={12} color={app.ink4} />
-              <Text style={st.trustTxt}>Secured by R2K encrypted sessions</Text>
+              <T style={st.trustTxt}>Secured by R2K encrypted sessions</T>
             </View>
           </SafeAreaView>
         </ScrollView>
@@ -293,7 +288,7 @@ function LoginInner() {
 /* ── pieces ── */
 
 function FieldLabel({ text }: { text: string }) {
-  return <Text style={st.label}>{text}</Text>;
+  return <T style={st.label}>{text}</T>;
 }
 
 function Field(p: {
@@ -340,7 +335,7 @@ function OtpRow({ value, onChange, onSubmit }: { value: string; onChange: (v: st
         const active = i === value.length;
         return (
           <View key={i} style={[st.otpCell, filled && st.otpFilled, active && st.otpActive]}>
-            <Text style={[st.otpDigit, filled && { color: app.ink }]}>{filled ? value[i] : ''}</Text>
+            <T style={[st.otpDigit, filled && { color: app.ink }]}>{filled ? value[i] : ''}</T>
           </View>
         );
       })}
@@ -362,7 +357,7 @@ function Tab({ label, icon, on, onPress }: { label: string; icon: string; on: bo
   return (
     <Pressable onPress={onPress} style={[st.tab, on && st.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
       <Ionicons name={icon as never} size={15} color={on ? app.ink : app.ink4} />
-      <Text style={[st.tabTxt, on && st.tabTxtOn]}>{label}</Text>
+      <T style={[st.tabTxt, on && st.tabTxtOn]}>{label}</T>
     </Pressable>
   );
 }
@@ -372,7 +367,7 @@ function AlertText({ text }: { text: string }) {
   return (
     <View style={st.alert} accessibilityRole="alert">
       <Ionicons name="alert-circle" size={16} color={app.red} />
-      <Text style={st.alertTxt}>{text}</Text>
+      <T style={st.alertTxt}>{text}</T>
     </View>
   );
 }
@@ -392,7 +387,7 @@ function BigBtn({ label, icon, busy, disabled, onPress }: { label: string; icon:
       <Animated.View style={[st.big, disabled && !busy && st.bigOff, { transform: [{ scale }] }]}>
         {busy ? <ActivityIndicator color="#fff" /> : (
           <View style={st.bigRow}>
-            <Text style={st.bigTxt}>{label}</Text>
+            <T style={st.bigTxt}>{label}</T>
             <Ionicons name={icon as never} size={19} color="#fff" />
           </View>
         )}
@@ -409,9 +404,9 @@ const st = StyleSheet.create({
 
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: app.sp2, marginBottom: app.sp6 },
   brandMark: { width: 40, height: 40, borderRadius: 12, backgroundColor: app.coral, alignItems: 'center', justifyContent: 'center', ...app.card },
-  brandMarkTxt: { color: '#fff', fontWeight: '800', fontSize: 12, fontFamily: app.bold, letterSpacing: 0.5 },
+  brandMarkTxt: { color: '#fff', fontSize: 12, fontFamily: app.bold, letterSpacing: 0.5 },
   brandLogo: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: app.hair },
-  brandName: { fontSize: 15, fontWeight: '800', color: app.ink2, fontFamily: app.bold, letterSpacing: 0.6 },
+  brandName: { fontSize: 15, color: app.ink2, fontFamily: app.bold, letterSpacing: 0.6 },
 
   head: { marginBottom: app.sp6 },
   title: { fontSize: 40, fontFamily: app.serif, color: app.ink, letterSpacing: -1, lineHeight: 44 },
@@ -424,7 +419,7 @@ const st = StyleSheet.create({
     padding: app.sp5, paddingBottom: app.sp6, ...app.float,
   },
 
-  label: { fontSize: 12.5, fontWeight: '700', color: app.ink2, fontFamily: app.semi, marginBottom: 7, letterSpacing: 0.2 },
+  label: { fontSize: 12.5, color: app.ink2, fontFamily: app.semi, marginBottom: 7, letterSpacing: 0.2 },
   field: {
     flexDirection: 'row', alignItems: 'center', gap: app.sp2,
     height: 54, borderRadius: 15, paddingHorizontal: app.sp4,
@@ -440,19 +435,19 @@ const st = StyleSheet.create({
   },
   userAvatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: app.coralTint, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   userAvatarImg: { width: 42, height: 42 },
-  userLetter: { fontSize: 18, fontWeight: '800', color: app.coralDeep, fontFamily: app.bold },
-  userName: { fontSize: 14.5, fontWeight: '800', color: app.ink, fontFamily: app.bold },
+  userLetter: { fontSize: 18, color: app.coralDeep, fontFamily: app.bold },
+  userName: { fontSize: 14.5, color: app.ink, fontFamily: app.bold },
   userHandle: { fontSize: 12, color: app.ink3, fontFamily: app.med, marginTop: 1 },
-  notYou: { fontSize: 12.5, fontWeight: '800', color: app.coral, fontFamily: app.bold },
+  notYou: { fontSize: 12.5, color: app.coral, fontFamily: app.bold },
 
   tabs: { flexDirection: 'row', gap: 5, padding: 5, backgroundColor: app.surfaceSunken, borderRadius: 14, marginBottom: app.sp4 },
   tab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 9, borderRadius: 10 },
   tabOn: { backgroundColor: '#fff', ...app.card },
-  tabTxt: { fontSize: 13, fontWeight: '700', color: app.ink4, fontFamily: app.bold },
+  tabTxt: { fontSize: 13, color: app.ink4, fontFamily: app.bold },
   tabTxtOn: { color: app.ink },
 
   otpDesc: { fontSize: 13.5, color: app.ink3, fontFamily: app.med, lineHeight: 20, marginBottom: app.sp4 },
-  otpDescSent: { fontSize: 13.5, color: app.green, fontWeight: '700', fontFamily: app.bold, marginBottom: app.sp3 },
+  otpDescSent: { fontSize: 13.5, color: app.green, fontFamily: app.bold, marginBottom: app.sp3 },
   otpWrap: { flexDirection: 'row', gap: app.sp2, position: 'relative', marginBottom: app.sp2 },
   otpCell: {
     flex: 1, aspectRatio: 0.85, borderRadius: 14, borderWidth: 1.5, borderColor: app.hair,
@@ -464,7 +459,7 @@ const st = StyleSheet.create({
   otpHidden: { position: 'absolute', width: 1, height: 1, opacity: 0 },
   resendRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: app.sp2, marginTop: app.sp1 },
   countdown: { fontSize: 12, color: app.ink4, fontFamily: app.semi },
-  resend: { fontSize: 13, fontWeight: '800', color: app.coral, fontFamily: app.bold },
+  resend: { fontSize: 13, color: app.coral, fontFamily: app.bold },
   resendOff: { color: app.ink4 },
 
   alert: { flexDirection: 'row', alignItems: 'flex-start', gap: app.sp2, backgroundColor: app.redTint, borderRadius: 12, padding: app.sp3, marginTop: app.sp3 },
@@ -476,7 +471,7 @@ const st = StyleSheet.create({
   },
   bigOff: { opacity: 0.5 },
   bigRow: { flexDirection: 'row', alignItems: 'center', gap: app.sp2 },
-  bigTxt: { color: '#fff', fontSize: 16, fontWeight: '800', fontFamily: app.bold, letterSpacing: 0.4 },
+  bigTxt: { color: '#fff', fontSize: 16, fontFamily: app.bold, letterSpacing: 0.4 },
 
   trust: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: app.sp5 },
   trustTxt: { fontSize: 11.5, color: app.ink4, fontFamily: app.med },
