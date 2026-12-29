@@ -1,56 +1,63 @@
-# Welcome to your Expo app 👋
+# R2K Warehouse (React Native / Expo)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Native Android companion for the R2K ERP — Warehouse/Stock scope for v1.
 
-## Get started
+Talks directly to the NestJS API (`r2k-enterprises-services`); no PHP in the loop.
 
-1. Install dependencies
+## Screens
 
-   ```bash
-   npm install
+| Tab / route | What it does | API |
+|---|---|---|
+| `login` | Sign in with the ERP username & password (same accounts as web) | `POST /api/auth/login` |
+| Stock | Search, All/Low/Out/In-stock filters, stats bar, infinite list, colour-coded quantities | `GET /api/inventory/getPageDetails`, `GET /api/inventory/getStats` |
+| Item detail (`product/[uid]`) | Variant stock list + **Stock in / Stock out** entry (qty, unit price, note; date = today) | `GET /api/inventory/getVariantStock`, `POST /api/inventory/stockIn|stockOut` |
+| Moves | Recent stock movement timeline, infinite scroll | `GET /api/inventory/timeline/getPageDetails` |
+| Account | Who/what org am I, session info, sign out | `GET /api/auth/session` |
+
+Auth: Bearer JWT stored in the device keystore via `expo-secure-store`. Any
+`401` drops the token and returns to the login screen. The API's new
+`GET /api/auth/session` endpoint (added alongside this app) gives the app the
+`orgId / userId / branchId` context the web app gets server-side.
+
+## Run it on your phone (development)
+
+1. **Start the ERP API** (must be reachable from the phone):
    ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
+   cd ..\r2k-enterprises-services
+   npm run dev
    ```
+2. **Confirm the API address** in `src/lib/config.ts` — it is currently
+   `http://192.168.1.8:5000/` (this PC's Wi-Fi LAN IP). If the IP changes, update it there.
+   Allow the port through Windows Firewall for private networks if the phone can't connect:
+   ```
+   New-NetFirewallRule -DisplayName "R2K API 5000" -Direction Inbound -LocalPort 5000 -Protocol TCP -Action Allow -Profile Private
+   ```
+3. **Start Metro**:
+   ```
+   npm start
+   ```
+4. On the phone (same Wi-Fi): install **Expo Go** from the Play Store, open it,
+   scan the QR code in the terminal (or enter the `exp://192.168.1.8:8081` URL).
+5. Sign in with your normal ERP credentials.
 
-In the output, you'll find options to open the app in a
+> Requires Node ≥ 22.13. Switch with `nvm use 22.24.0` if your shell is on 20.
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+## Release build (no Android SDK needed on this PC)
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```
+npm install -g eas-cli
+eas login                 # free account at expo.dev
+eas build -p android --profile preview   # APK  (install directly on phones)
+eas build -p android                     # AAB  (Play Store)
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+The old Play listing is a PWA wrapper (`com.onrender.r2k_stage.twa`); this app
+ships fresh under `com.r2k.warehouse`.
 
-### Other setup steps
+## Notes / next steps
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+- Two-step login (OTP) orgs: v1 uses the direct password route; OTP support is a
+  follow-up if enabled for an org.
+- `LOGIN_EXPIRE_SECS` on the API must be reachable for the session slide
+  (`POST /api/auth/login/refresh`) — already wired for the web app.
+- Serial numbers are fetched per item via the existing inventory endpoints.
