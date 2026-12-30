@@ -319,18 +319,20 @@ export function Sheet({ visible, title, subtitle, onClose, children, footer }: {
       <View style={sh.root}>
         <Pressable style={sh.backdrop} onPress={onClose} accessibilityLabel="Close sheet" />
         <View style={[sh.sheet, { maxHeight: height * 0.86 }]}>
-          <View style={sh.handle} />
-          <View style={sh.head}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <T style={sh.title}>{title}</T>
-              {!!subtitle && <T style={sh.sub}>{subtitle}</T>}
+          <View style={sh.headBand}>
+            <View style={sh.handle} />
+            <View style={sh.head}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <T style={sh.title}>{title}</T>
+                {!!subtitle && <T style={sh.sub}>{subtitle}</T>}
+              </View>
+              <Pressable onPress={onClose} hitSlop={12} style={sh.close} accessibilityRole="button" accessibilityLabel="Close">
+                <Ionicons name="close" size={18} color="#2F453A" />
+              </Pressable>
             </View>
-            <Pressable onPress={onClose} hitSlop={12} style={sh.close} accessibilityRole="button" accessibilityLabel="Close">
-              <Ionicons name="close" size={18} color={app.ink2} />
-            </Pressable>
           </View>
-          {children}
-          {footer}
+          <View style={sh.body}>{children}</View>
+          {footer ? <View style={sh.footBand}>{footer}</View> : null}
         </View>
       </View>
     </Modal>
@@ -650,7 +652,7 @@ export function CustomerPickerSheet({ visible, onClose, onSelect, session, selec
       </View>
       <ScrollView style={{ maxHeight: 440, marginTop: 10 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
         {loading && rows.length === 0 && (
-          <View style={pk.state}><ActivityIndicator color={app.coral} /><T style={pk.stateTxt}>Searching customers…</T></View>
+          <View style={pk.state}><ActivityIndicator color="#1B6B46" /><T style={pk.stateTxt}>Searching customers…</T></View>
         )}
         {!loading && !!error && <View style={pk.state}><T style={[pk.stateTxt, { color: app.red }]}>{error}</T></View>}
         {!loading && !error && rows.length === 0 && (
@@ -685,8 +687,8 @@ export function CustomerPickerSheet({ visible, onClose, onSelect, session, selec
               accessibilityRole="button"
               accessibilityLabel={c.name}
             >
-              <View style={[pk.pickAvatar, { backgroundColor: on ? app.coralTint : tone.bg }]}>
-                <T style={[pk.pickAvatarTxt, { color: on ? app.coralDeep : tone.fg }]}>{initialsOf(c.name)}</T>
+              <View style={[pk.pickAvatar, { backgroundColor: on ? '#E2F0E8' : tone.bg }]}>
+                <T style={[pk.pickAvatarTxt, { color: on ? '#134E34' : tone.fg }]}>{initialsOf(c.name)}</T>
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <T style={pk.pickName} numberOfLines={1}>{c.name}</T>
@@ -695,7 +697,7 @@ export function CustomerPickerSheet({ visible, onClose, onSelect, session, selec
                 </T>
               </View>
               {on
-                ? <Ionicons name="checkmark-circle" size={19} color={app.coral} />
+                ? <Ionicons name="checkmark-circle" size={19} color="#1B6B46" />
                 : Number(c.balance ?? 0) > 0
                   ? <T style={pk.balTxt}>₹{fmtMoneySmart(Number(c.balance))}</T>
                   : <Ionicons name="chevron-forward" size={16} color={app.ink4} />}
@@ -861,21 +863,61 @@ const sh = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
   backdrop: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
-    backgroundColor: 'rgba(20,20,25,0.38)',
+    backgroundColor: 'rgba(17, 29, 23, 0.36)',
   },
   sheet: {
-    backgroundColor: app.surface,
-    borderTopLeftRadius: 28, borderTopRightRadius: 28,
-    paddingHorizontal: 16, paddingTop: 8, paddingBottom: 22,
-    shadowColor: '#2A1F1A', shadowOpacity: 0.18, shadowRadius: 30, shadowOffset: { width: 0, height: -8 }, elevation: 18,
+    backgroundColor: '#FAF9F6',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    overflow: 'hidden',
+    shadowColor: '#111D17',
+    shadowOpacity: 0.14,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: -6 },
+    elevation: 18,
   },
-  handle: { alignSelf: 'center', width: 38, height: 4, borderRadius: 4, backgroundColor: app.line, marginBottom: 10 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 },
-  title: { fontFamily: font.serif, fontSize: 26, color: app.ink, letterSpacing: -0.3, lineHeight: 30 },
-  sub: { fontSize: 11.5, color: app.ink3, fontFamily: font.med, marginTop: 1 },
+  headBand: {
+    backgroundColor: '#EEF4F0',
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    paddingBottom: 13,
+    borderBottomWidth: 1,
+    borderBottomColor: '#D7E3DB',
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 38,
+    height: 4,
+    borderRadius: 4,
+    backgroundColor: '#B9CBC0',
+    marginBottom: 11,
+  },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  title: { fontFamily: font.serif, fontSize: 24, color: '#183024', letterSpacing: -0.3, lineHeight: 28 },
+  sub: { fontSize: 11.5, color: '#586E62', fontFamily: font.med, marginTop: 1 },
   close: {
-    width: 34, height: 34, borderRadius: 17, backgroundColor: app.surfaceSunken,
-    alignItems: 'center', justifyContent: 'center',
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D7E3DB',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  body: {
+    backgroundColor: '#FAF9F6',
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 18,
+  },
+  footBand: {
+    backgroundColor: '#EEF4F0',
+    borderTopWidth: 1,
+    borderTopColor: '#D7E3DB',
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 20,
   },
 });
 

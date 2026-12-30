@@ -118,3 +118,71 @@ export function greeting(d = new Date()): string {
   if (h < 17) return 'Good afternoon';
   return 'Good evening';
 }
+
+/**
+ * Quiet-luxury R2K ERP palette — SINGLE SOURCE OF TRUTH for the mobile app.
+ * Change a token here and every screen using `lux` updates together.
+ */
+export const lux = {
+  canvas: '#F6F4EE',
+  white: '#FFFFFF',
+  surfaceSoft: '#F0EDE5',
+  sageBand: '#EEF4F0',
+  sageTint: '#E2F0E8',
+  sageLine: '#D7E3DB',
+  emerald: '#1B6B46',
+  emeraldDeep: '#134E34',
+  emeraldBright: '#34D399',
+  emeraldTint: '#E6F0EB',
+  heroTop: '#132C22',
+  heroMid: '#0E2019',
+  heroBot: '#091510',
+  heroBorder: 'rgba(200, 169, 107, 0.30)',
+  gold: '#C8A96B',
+  goldSoft: '#FCF7EA',
+  goldLine: '#EAD9B1',
+  goldDeep: '#8A6727',
+  goldText: '#9A7837',
+  ink: '#183024',
+  inkDark: '#111D17',
+  inkSoft: '#45574D',
+  inkMuted: '#6E7E75',
+  inkFaint: '#96A39C',
+  line: '#E5EAE6',
+  lineWarm: '#E7E3D8',
+  amber: '#B45309',
+  amberTint: '#FCF3E6',
+  red: '#BE123C',
+  redTint: '#FDF0F3',
+  slate: '#3B4C7A',
+  slateTint: '#EEF1F7',
+  teal: '#0F766E',
+  tealTint: '#E6F4F2',
+  green: '#0F7647',
+  greenTint: '#E6F3EC',
+  violet: '#6D28D9',
+  violetTint: '#F2EDFD',
+} as const;
+
+export const luxShadow = Platform.select({
+  default: {
+    shadowColor: '#111D17',
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 2,
+  },
+  android: { elevation: 2 },
+}) as object;
+
+/** Format a number with Indian comma grouping (e.g. 12,34,567.50). */
+export function fmtIndian(n: number): string {
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  const whole = Math.abs(v - Math.round(v)) < 0.005;
+  const fixed = Math.abs(v).toFixed(whole ? 0 : 2);
+  const [intRaw, dec] = fixed.split('.');
+  const last3 = intRaw.slice(-3);
+  let rest = intRaw.slice(0, -3);
+  if (rest) rest = rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',');
+  return `${v < 0 ? '−' : ''}${rest ? `${rest},` : ''}${last3}${dec ? `.${dec}` : ''}`;
+}

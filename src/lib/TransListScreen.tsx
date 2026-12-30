@@ -1,66 +1,85 @@
 /**
- * Shared list screen for all transaction modules (Invoice, Purchase, Delivery Challan, Sales Return).
+ * Shared quiet-luxury list screen for transaction modules
+ * (Quotations, Sales Orders, Purchase Orders, Purchase, Proforma,
+ *  Delivery Challan, Sales Return, Purchase Return).
+ *
+ * Composes single-source-of-truth components from `@/lib/ModuleUI` and
+ * centralized design tokens from `@/lib/appTheme`.
  */
-import { Stack, router } from 'expo-router';
-import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl,
-  StyleSheet, TextInput, View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Stack, router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
+} from 'react-native';
+
+import {
+  InvoiceSummaryStat, TransFilter, TransRow, getTransPage,
+} from '@/lib/api';
+import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
+import { useAuth } from '@/lib/auth';
+import { DatePreset, PRESET_GROUPS, PRESET_MAP, fmtDate, presetDates } from '@/lib/datePresets';
+import { OptionSheet, SheetOption, avatarTone, fmtInvoiceDay, initialsOf } from '@/lib/invoiceKit';
+import {
+  ActiveFilterBar, ActiveFilterPill, FilterPill, FilterSectionLabel, FilterSheet,
+  ModuleEmptyState, ModuleHeader, SearchFilterRow, StatsRibbon, countAmtRibbonItem,
+  moduleStyles as ms, statusPillTone,
+} from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
 
-import { app, fmtMoney } from '@/lib/appTheme';
-import { useAuth } from '@/lib/auth';
-import { Pill, Reveal } from '@/lib/ui';
-import { getTransPage, TransRow, TransFilter } from '@/lib/api';
-import { DatePreset, fmtDate, presetDates } from '@/lib/datePresets';
-import DateFilterPicker from '@/lib/DateFilterPicker';
+type StatusTab = 'All' | 'Pending' | 'Paid' | 'Drafts' | 'Cancelled';
 
-/* ── Derive readable payment status from Status + amounts ───────── */
+const TAB_TO_API_STATUS: Record<StatusTab, string | undefined> = {
+  All: undefined,
+  Pending: 'Open',
+  Paid: 'Paid',
+  Drafts: 'Draft',
+  Cancelled: 'Cancelled',
+};
 
-/**
- * Returns a human-readable payment status label for display.
- * @param item - TransRow from the API
- * @returns status label string
- */
+const DATE_OPTIONS: SheetOption[] = PRESET_GROUPS
+  .filter((g) => g.items.some((p) => p.key !== 'custom'))
+  .flatMap((g) =>
+    g.items
+      .filter((p) => p.key !== 'custom')
+      .map((p) => ({ key: p.key, label: p.label, sub: g.section })),
+  );
+
+const QUICK_DATES: DatePreset[] = ['this_month', 'previous_month', 'last_30_days', 'current_fy', 'this_year'];
+const DEFAULT_PRESET: DatePreset = 'current_fy';
+const ROW_LIMIT = 25;
+
 function paymentLabel(item: TransRow): string {
   const s = (item.Status || '').trim();
-  if (s === 'Cancelled' || s === 'Draft') return s;
-  /* Derive from paid/net amounts when available */
+  if (s === 'Cancelled' || s === 'Draft' || s === 'Rejected') return s;
   const paid = Number(item.PaidAmount ?? 0);
-  const net  = Number(item.NetAmount  ?? 0);
+  const net = Number(item.NetAmount ?? 0);
   if (net > 0) {
-    if (paid >= net) return 'Paid';
-    if (paid > 0)   return 'Partial';
-    return 'Unpaid';
+    if (paid >= net - 0.01) return 'Paid';
+    if (paid > 0.01) return 'Partial';
+    return s === 'Closed' ? 'Paid' : 'Pending';
   }
-  /* Fall back to raw status */
   if (s === 'Closed') return 'Paid';
   if (s === 'Partial') return 'Partial';
-  if (s === 'Open')   return 'Unpaid';
+  if (s === 'Open' || s === 'Issued') return 'Pending';
   return s || 'Draft';
 }
 
-/* ── Status colour map ───────────────────────────────────────────── */
-
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  Paid:      { bg: app.greenTint,     fg: app.green },
-  Partial:   { bg: app.amberTint,     fg: app.amber },
-  Unpaid:    { bg: app.redTint,       fg: app.red },
-  Pending:   { bg: app.redTint,       fg: app.red },
-  Open:      { bg: app.amberTint,     fg: app.amber },
-  Draft:     { bg: app.surfaceSunken, fg: app.ink3 },
-  Cancelled: { bg: app.surfaceSunken, fg: app.ink3 },
+const DETAIL_ROUTES: Record<number, string> = {
+  101: '/modules/quotations',
+  102: '/modules/sales-orders',
+  104: '/modules/purchase-orders',
+  105: '/modules/purchase',
+  106: '/modules/sales-return',
+  108: '/modules/purchase-return',
+  112: '/modules/delivery-challan',
+  113: '/modules/proforma',
 };
-
-/* ── Config type ─────────────────────────────────────────────────── */
 
 export type TransListConfig = {
   moduleUID: number;
   title: string;
-  /** Ionicons icon name */
   icon: string;
   accent: string;
   accentTint: string;
@@ -68,28 +87,39 @@ export type TransListConfig = {
   emptyText: string;
 };
 
-const ROW_LIMIT = 25;
-
-/* ── Component ───────────────────────────────────────────────────── */
-
 /**
- * Reusable paginated transaction list screen.
- * @param config - module-specific configuration (moduleUID, colors, icon, labels)
+ * Reusable quiet-luxury paginated transaction list screen.
+ * @param config - module-specific configuration (moduleUID, title, labels)
  */
 export default function TransListScreen({ config }: { config: TransListConfig }) {
   const { session } = useAuth();
   const dateFmt = session?.GenSettings?.ListDateFormat ?? 'd M Y';
 
-  const [rows, setRows]           = useState<TransRow[]>([]);
-  const [search, setSearch]       = useState('');
-  const [preset, setPreset]       = useState<DatePreset>('this_month');
-  const [loading, setLoading]     = useState(false);
+  const [tab, setTab] = useState<StatusTab>('All');
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [preset, setPreset] = useState<DatePreset>(DEFAULT_PRESET);
+
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [dateOpen, setDateOpen] = useState(false);
+  const [draftTab, setDraftTab] = useState<StatusTab>('All');
+  const [draftPreset, setDraftPreset] = useState<DatePreset>(DEFAULT_PRESET);
+
+  const [rows, setRows] = useState<TransRow[]>([]);
+  const [stats, setStats] = useState<Record<string, InvoiceSummaryStat>>({});
+  const [statsLoaded, setStatsLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError]         = useState('');
-  const [pageNo, setPageNo]       = useState(1);
-  const [total, setTotal]         = useState(0);
+  const [error, setError] = useState('');
+  const [pageNo, setPageNo] = useState(1);
+  const [total, setTotal] = useState(0);
   const reqId = useRef(0);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
 
   const fetchPage = useCallback(async (pg: number, replace: boolean) => {
     if (!session) return;
@@ -97,233 +127,346 @@ export default function TransListScreen({ config }: { config: TransListConfig })
     if (replace) { setLoading(true); setError(''); } else setLoadingMore(true);
     try {
       const { DateFrom, DateTo } = presetDates(preset);
+      const apiStatus = TAB_TO_API_STATUS[tab];
       const filter: TransFilter = {
-        ...(search.trim() ? { Name: search.trim() } : {}),
+        ...(debounced ? { Name: debounced } : {}),
+        ...(apiStatus ? { Status: apiStatus } : {}),
         ...(DateFrom ? { DateFrom } : {}),
-        ...(DateTo   ? { DateTo }   : {}),
+        ...(DateTo ? { DateTo } : {}),
       };
       const res = await getTransPage(session, config.moduleUID, pg, filter, ROW_LIMIT);
       if (id !== reqId.current) return;
-      setRows(prev => replace ? res.rows : [...prev, ...res.rows]);
+      setRows((prev) => (replace ? res.rows : [...prev, ...res.rows]));
       setTotal(res.total);
       setPageNo(res.pageNo);
+      if (res.summaryStats && Object.keys(res.summaryStats).length > 0) setStats(res.summaryStats);
+      setStatsLoaded(true);
     } catch (e: any) {
       if (id !== reqId.current) return;
       if (replace) setError(e?.message ?? `Failed to load ${config.title.toLowerCase()}.`);
     } finally {
       if (id === reqId.current) {
-        setLoading(false); setLoadingMore(false); setRefreshing(false);
+        setLoading(false);
+        setLoadingMore(false);
+        setRefreshing(false);
       }
     }
-  }, [session, search, preset, config.moduleUID, config.title]);
+  }, [session, debounced, preset, tab, config.moduleUID, config.title]);
 
   useEffect(() => { fetchPage(1, true); }, [fetchPage]);
 
-  const onRefresh    = useCallback(() => { setRefreshing(true); fetchPage(1, true); }, [fetchPage]);
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    fetchPage(1, true);
+  }, [fetchPage]);
+
   const onEndReached = useCallback(() => {
     if (loadingMore || loading || rows.length >= total) return;
     fetchPage(pageNo + 1, false);
   }, [loadingMore, loading, rows.length, total, pageNo, fetchPage]);
 
-  const renderItem = ({ item, index }: { item: TransRow; index: number }) => {
-    /* Line 1: document number */
+  const statValues = useMemo(() => {
+    if (Object.keys(stats).length > 0) {
+      const sum = (keys: string[]) => keys.reduce(
+        (acc, k) => ({
+          count: acc.count + (Number(stats[k]?.count) || 0),
+          amount: acc.amount + (Number(stats[k]?.amount) || 0),
+        }),
+        { count: 0, amount: 0 },
+      );
+      return {
+        All: sum(['Open', 'Issued', 'Partial', 'Closed', 'Paid', 'Received', 'Converted']),
+        Pending: sum(['Open', 'Issued', 'Partial', 'Pending']),
+        Paid: sum(['Paid', 'Closed', 'Received']),
+        Drafts: sum(['Draft']),
+        Cancelled: sum(['Cancelled', 'Rejected']),
+      };
+    }
+    const tally = {
+      All: { count: total, amount: 0 },
+      Pending: { count: 0, amount: 0 },
+      Paid: { count: 0, amount: 0 },
+      Drafts: { count: 0, amount: 0 },
+      Cancelled: { count: 0, amount: 0 },
+    };
+    rows.forEach((r) => {
+      const amt = Number(r.NetAmount) || 0;
+      const lbl = paymentLabel(r);
+      tally.All.amount += amt;
+      if (lbl === 'Paid') { tally.Paid.count += 1; tally.Paid.amount += amt; }
+      else if (lbl === 'Draft') { tally.Drafts.count += 1; tally.Drafts.amount += amt; }
+      else if (lbl === 'Cancelled' || lbl === 'Rejected') { tally.Cancelled.count += 1; tally.Cancelled.amount += amt; }
+      else { tally.Pending.count += 1; tally.Pending.amount += amt; }
+    });
+    return tally;
+  }, [stats, rows, total]);
+
+  const isCustomDate = preset !== DEFAULT_PRESET;
+  const activeFilterCount = (tab !== 'All' ? 1 : 0) + (isCustomDate ? 1 : 0);
+  const rangeLabel = PRESET_MAP[preset]?.label ?? 'This Month';
+
+  const clearFilters = () => {
+    setSearch('');
+    setDebounced('');
+    setTab('All');
+    setPreset(DEFAULT_PRESET);
+  };
+
+  const activePills: ActiveFilterPill[] = [
+    ...(tab !== 'All' ? [{ key: 'tab', label: tab, onRemove: () => setTab('All') }] : []),
+    ...(isCustomDate ? [{ key: 'date', label: rangeLabel, onRemove: () => setPreset(DEFAULT_PRESET) }] : []),
+  ];
+
+  const ribbonItems = [
+    countAmtRibbonItem<StatusTab>('All', 'All', '#B69350', statValues.All.count, statValues.All.amount),
+    countAmtRibbonItem<StatusTab>('Pending', 'Pend', '#D97706', statValues.Pending.count, statValues.Pending.amount),
+    countAmtRibbonItem<StatusTab>('Paid', 'Paid', lux.emerald, statValues.Paid.count, statValues.Paid.amount),
+    countAmtRibbonItem<StatusTab>('Drafts', 'Draft', '#94A3B8', statValues.Drafts.count, statValues.Drafts.amount),
+    countAmtRibbonItem<StatusTab>('Cancelled', 'Cncl', lux.red, statValues.Cancelled.count, statValues.Cancelled.amount),
+  ];
+
+  const renderItem = ({ item }: { item: TransRow }) => {
     const docNum = (item.UniqueNumber || '').trim() || `#${item.TransUID}`;
-    /* Line 2: party name · date — API field is PartyName */
-    const party    = (item.PartyName ?? '').trim();
+    const party = (item.PartyName || '').trim() || config.title;
+    const area = String(item.PartyArea ?? '').trim();
+    const mobile = String(item.MobileNumber ?? '').trim();
     const dateDisp = fmtDate(item.TransDate, dateFmt);
-    const metaLine = [party, dateDisp].filter(Boolean).join(' · ');
-    /* Right side — amount + payment status */
+    const dueLabel = fmtInvoiceDay(item.ValidityDate);
+    const attachCount = Number(item.AttachmentCount) || 0;
+    const payMode = String(item.PaymentModes ?? '').trim();
+    const bankName = String(item.PayBankName ?? '').trim();
     const statusLabel = paymentLabel(item);
-    const tone = STATUS_TONE[statusLabel] ?? STATUS_TONE.Draft;
+    const tone = statusPillTone(statusLabel);
+    const av = avatarTone(party, statusLabel === 'Draft' || statusLabel === 'Cancelled');
+
+    const net = Number(item.NetAmount) || 0;
+    const paid = Number(item.PaidAmount) || 0;
+    const balance = Math.max(0, net - paid);
+    const showPending = statusLabel !== 'Paid' && statusLabel !== 'Draft' && statusLabel !== 'Cancelled' && balance > 0.01;
+
+    const transMs = item.TransDate ? new Date(String(item.TransDate).slice(0, 10)).getTime() : NaN;
+    const daysSince = Number.isFinite(transMs) ? Math.max(0, Math.floor((Date.now() - transMs) / 86400000)) : 0;
+
+    let line3Left = '';
+    let line3Color: string = lux.inkMuted;
+    let line3Icon: string | null = null;
+    if (showPending) {
+      line3Icon = 'time-outline';
+      line3Color = daysSince >= 15 ? lux.red : lux.amber;
+      line3Left = dueLabel ? `Since ${daysSince}d · Due ${dueLabel}` : `Since ${daysSince}d`;
+    } else if (payMode) {
+      line3Icon = 'card-outline';
+      line3Color = lux.emerald;
+      line3Left = bankName ? `${payMode.split(',')[0].trim()} · ${bankName}` : payMode.split(',')[0].trim();
+    } else if (area) {
+      line3Icon = 'location-outline';
+      line3Left = area;
+    } else if (mobile) {
+      line3Icon = 'call-outline';
+      line3Left = mobile;
+    } else if (statusLabel === 'Draft') {
+      line3Left = 'Draft · Not issued';
+    }
+
+    const detailBase = DETAIL_ROUTES[config.moduleUID];
 
     return (
-      <Reveal delay={index * 20}>
-        <View style={st.row}>
-          <View style={[st.rowIcon, { backgroundColor: config.accentTint }]}>
-            <Ionicons name={config.icon as never} size={18} color={config.accent} />
-          </View>
-
-          {/* Left: doc number (line 1) + party · date (line 2) */}
-          <View style={st.rowMain}>
-            <T style={st.rowTitle} numberOfLines={1}>{docNum}</T>
-            {!!metaLine && <T style={st.rowMeta} numberOfLines={1}>{metaLine}</T>}
-          </View>
-
-          {/* Right: amount (line 1) + payment status (line 2) */}
-          <View style={st.rowRight}>
-            <T style={st.rowAmt}>₹{fmtMoney(item.NetAmount)}</T>
-            <Pill text={statusLabel} tone={tone} />
-          </View>
+      <Pressable
+        onPress={() => {
+          if (detailBase) router.push(`${detailBase}/${item.TransUID}` as any);
+        }}
+        style={({ pressed }) => [st.card, pressed && { opacity: 0.88, transform: [{ scale: 0.992 }] }]}
+        accessibilityRole="button"
+        accessibilityLabel={`${config.title} ${docNum} for ${party}`}
+      >
+        <View style={[st.avatar, { backgroundColor: av.bg }]}>
+          <T style={[st.avatarTxt, { color: av.fg }]}>{initialsOf(party)}</T>
         </View>
-      </Reveal>
+
+        <View style={st.cardBody}>
+          <View style={st.cardLine}>
+            <View style={st.cardNameWrap}>
+              <T style={st.cardName} numberOfLines={1}>{party}</T>
+              {attachCount > 0 && <Ionicons name="attach" size={13} color={lux.emerald} />}
+            </View>
+            <T style={st.amtTxt} numberOfLines={1}>₹{fmtIndian(net)}</T>
+          </View>
+
+          <View style={st.cardLine}>
+            <View style={st.cardMetaRow}>
+              <T style={st.cardNum} numberOfLines={1}>{docNum}</T>
+              {!!dateDisp && <View style={st.subDot} />}
+              {!!dateDisp && <T style={st.cardDate}>{dateDisp}</T>}
+            </View>
+            <View style={[st.statusPill, { backgroundColor: tone.bg }]}>
+              <T style={[st.statusTxt, { color: tone.fg }]}>{statusLabel}</T>
+            </View>
+          </View>
+
+          {(!!line3Left || showPending || (!!mobile && line3Icon !== 'call-outline')) && (
+            <View style={[st.cardLine, st.cardLine3]}>
+              <View style={st.line3LeftWrap}>
+                {!!line3Icon && <Ionicons name={line3Icon as never} size={11.5} color={line3Color} />}
+                <T style={[st.line3Txt, { color: line3Color }]} numberOfLines={1}>{line3Left}</T>
+              </View>
+              {showPending ? (
+                <T style={st.balTxt} numberOfLines={1}>Bal ₹{fmtIndian(balance)}</T>
+              ) : !!mobile && line3Icon !== 'call-outline' ? (
+                <T style={st.mobileTxt} numberOfLines={1}>{mobile}</T>
+              ) : null}
+            </View>
+          )}
+        </View>
+      </Pressable>
     );
   };
 
   return (
-    <View style={st.root}>
-      <Stack.Screen
-        options={{
-          headerLeft: () => (
-            <Pressable onPress={() => router.back()} hitSlop={12} style={st.backBtn}>
-              <Ionicons name="chevron-back" size={26} color={app.ink} />
-            </Pressable>
-          ),
-          headerTitle: () => (
-            <View style={st.headerTitle}>
-              <View style={[st.headerIcon, { backgroundColor: config.accentTint }]}>
-                <Ionicons name={config.icon as never} size={16} color={config.accent} />
-              </View>
-              <T style={st.headerTitleTxt}>{config.title}</T>
-            </View>
-          ),
-        }}
+    <View style={ms.root}>
+      <StatusBar style="light" />
+      <Stack.Screen options={{ headerShown: false }} />
+
+      <ModuleHeader
+        title={config.title}
+        subtitle={`${loading && rows.length === 0 ? 'Loading…' : `${total} ${total === 1 ? 'record' : 'records'}`}  ·  ${rangeLabel}`}
+        badgeIcon={config.icon}
       />
 
-      <SafeAreaView edges={['bottom']} style={st.safe}>
+      <View style={ms.pad}>
+        <SearchFilterRow
+          value={search}
+          onChangeText={setSearch}
+          placeholder={config.searchPlaceholder}
+          activeCount={activeFilterCount}
+          onOpenFilter={() => { setDraftTab(tab); setDraftPreset(preset); setFilterOpen(true); }}
+          accessibilityLabel={`Search ${config.title.toLowerCase()}`}
+        />
 
-        {/* Search + date filter row */}
-        <View style={st.filterRow}>
-          <View style={st.searchWrap}>
-            <Ionicons name="search-outline" size={17} color={app.ink4} />
-            <TextInput
-              style={st.searchInput}
-              value={search}
-              onChangeText={setSearch}
-              placeholder={config.searchPlaceholder}
-              placeholderTextColor={app.ink4}
-              autoCapitalize="none"
-              returnKeyType="search"
-            />
-            {!!search && (
-              <Pressable onPress={() => setSearch('')} hitSlop={8}>
-                <Ionicons name="close-circle" size={16} color={app.ink4} />
-              </Pressable>
-            )}
-          </View>
+        <ActiveFilterBar pills={activePills} onClearAll={clearFilters} />
 
-          <DateFilterPicker
-            preset={preset}
-            onChange={setPreset}
-            accent={config.accent}
-            accentTint={config.accentTint}
-            dateFmt={dateFmt}
-          />
-        </View>
+        <StatsRibbon
+          items={ribbonItems}
+          activeKey={tab}
+          loaded={statsLoaded}
+          onSelect={setTab}
+          segments={[
+            { value: statValues.Paid.amount, color: '#2E8B63' },
+            { value: statValues.Pending.amount, color: '#E59B2C' },
+            { value: statValues.Drafts.amount, color: '#CBD5E1' },
+          ]}
+        />
+      </View>
 
-        {!loading && total > 0 && (
-          <T style={st.countLine}>{total} record{total !== 1 ? 's' : ''}</T>
-        )}
-
-        {loading ? (
-          <View style={st.center}>
-            <ActivityIndicator size="large" color={config.accent} />
-          </View>
-        ) : error ? (
-          <View style={st.center}>
-            <T style={st.errTxt}>{error}</T>
-            <Pressable onPress={() => fetchPage(1, true)} style={[st.retry, { backgroundColor: config.accent }]}>
-              <T style={st.retryTxt}>Retry</T>
+      <View style={{ flex: 1, marginTop: 10 }}>
+        {loading && rows.length === 0 ? (
+          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+        ) : error && rows.length === 0 ? (
+          <View style={ms.center}>
+            <T style={ms.errTxt}>{error}</T>
+            <Pressable onPress={() => fetchPage(1, true)} style={ms.retryBtn}>
+              <T style={ms.retryTxt}>Retry</T>
             </Pressable>
           </View>
         ) : (
           <FlatList
             data={rows}
-            keyExtractor={r => String(r.TransUID)}
+            keyExtractor={(r) => String(r.TransUID)}
             renderItem={renderItem}
-            contentContainerStyle={st.listBody}
-            refreshControl={
-              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={config.accent} colors={[config.accent]} />
-            }
+            ItemSeparatorComponent={() => <View style={{ height: 9 }} />}
+            contentContainerStyle={[ms.listBody, rows.length === 0 && { flexGrow: 1 }]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={lux.emerald} colors={[lux.emerald]} />}
             onEndReached={onEndReached}
-            onEndReachedThreshold={0.3}
+            onEndReachedThreshold={0.35}
             ListFooterComponent={
               loadingMore
-                ? <View style={st.footerLoader}><ActivityIndicator size="small" color={config.accent} /></View>
-                : rows.length >= total && rows.length > 0
-                  ? <T style={st.footerEnd}>All caught up</T>
+                ? <View style={ms.footerLoader}><ActivityIndicator size="small" color={lux.emerald} /></View>
+                : rows.length > 0 && rows.length >= total
+                  ? <T style={ms.footerEnd}>{total} {total === 1 ? 'record' : 'records'} shown</T>
                   : undefined
             }
             ListEmptyComponent={
-              <View style={st.empty}>
-                <Ionicons name={config.icon as never} size={40} color={app.ink4} />
-                <T style={st.emptyTxt}>{config.emptyText}</T>
-                <T style={st.emptySub}>Try a different search or date range</T>
-              </View>
+              <ModuleEmptyState
+                icon={config.icon}
+                title={config.emptyText}
+                actionLabel={debounced || activeFilterCount > 0 ? 'Clear filters' : undefined}
+                onAction={debounced || activeFilterCount > 0 ? clearFilters : undefined}
+              />
             }
           />
         )}
-      </SafeAreaView>
+      </View>
 
-      <Pressable
-        style={[st.fab, { backgroundColor: config.accent, shadowColor: config.accent }]}
-        onPress={() => { /* TODO: navigate to create form */ }}
+      <FilterSheet
+        visible={filterOpen}
+        title={`Filter ${config.title}`}
+        subtitle="Refine by status or date period"
+        onClose={() => setFilterOpen(false)}
+        onReset={() => { setDraftTab('All'); setDraftPreset(DEFAULT_PRESET); }}
+        onApply={() => { setTab(draftTab); setPreset(draftPreset); setFilterOpen(false); }}
       >
-        <Ionicons name="add" size={26} color="#fff" />
-      </Pressable>
+        <FilterSectionLabel title="STATUS" />
+        <View style={ms.chipGrid}>
+          {(['All', 'Pending', 'Paid', 'Drafts', 'Cancelled'] as StatusTab[]).map((k) => (
+            <FilterPill key={k} label={k} active={draftTab === k} onPress={() => setDraftTab(k)} />
+          ))}
+        </View>
+
+        <FilterSectionLabel
+          title="DATE RANGE"
+          actionLabel="All ranges ›"
+          onAction={() => { setFilterOpen(false); setTimeout(() => setDateOpen(true), 120); }}
+        />
+        <View style={ms.chipGrid}>
+          {QUICK_DATES.map((pk) => (
+            <FilterPill key={pk} label={PRESET_MAP[pk].label} active={draftPreset === pk} onPress={() => setDraftPreset(pk)} />
+          ))}
+        </View>
+      </FilterSheet>
+
+      <OptionSheet
+        visible={dateOpen}
+        title="Date range"
+        subtitle={`Select ${config.title.toLowerCase()} period`}
+        options={DATE_OPTIONS}
+        selectedKey={draftPreset}
+        onSelect={(key) => { setDraftPreset(key as DatePreset); setDateOpen(false); setTimeout(() => setFilterOpen(true), 120); }}
+        onClose={() => { setDateOpen(false); setTimeout(() => setFilterOpen(true), 120); }}
+      />
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  root: { flex: 1, backgroundColor: app.canvas },
-  safe: { flex: 1 },
-
-  backBtn: { paddingHorizontal: 4 },
-  headerTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerIcon: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  headerTitleTxt: { fontSize: 16, fontFamily: app.bold, color: app.ink },
-
-  filterRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    marginHorizontal: app.sp4, marginBottom: 6,
-    zIndex: 100,
+  card: {
+    backgroundColor: lux.white,
+    borderRadius: 17,
+    paddingVertical: 11,
+    paddingHorizontal: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    borderWidth: 1,
+    borderColor: lux.line,
+    ...luxShadow,
   },
-  searchWrap: {
-    flex: 3,
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    height: 44, borderRadius: 13, paddingHorizontal: 12,
-    backgroundColor: app.surface, borderWidth: 1, borderColor: app.hair, ...app.card,
-  },
-  searchInput: { flex: 1, fontSize: 14, color: app.ink, fontFamily: app.med },
-
-  countLine: {
-    fontSize: 11.5, fontFamily: app.med, color: app.ink4,
-    marginHorizontal: app.sp4, marginBottom: 6,
-  },
-
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: app.sp8 },
-  errTxt: { color: app.red, textAlign: 'center', marginBottom: app.sp3, fontFamily: app.med },
-  retry: { paddingHorizontal: app.sp5, paddingVertical: app.sp2, borderRadius: 12 },
-  retryTxt: { color: '#fff', fontFamily: app.bold },
-
-  listBody: { paddingHorizontal: app.sp4, paddingBottom: 110, gap: app.sp2 },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: app.sp3,
-    backgroundColor: app.surface, borderRadius: app.rLg,
-    borderWidth: 1, borderColor: app.hair, padding: app.sp4, ...app.card,
-  },
-  rowIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  rowMain: { flex: 1, minWidth: 0, gap: 2 },
-  /* Line 1: document number */
-  rowTitle: { fontSize: 14, fontFamily: app.bold, color: app.ink },
-  /* Line 2: party · date */
-  rowMeta: { fontSize: 12, fontFamily: app.med, color: app.ink3 },
-  /* Right: amount + status stacked */
-  rowRight: { alignItems: 'flex-end', gap: 4, flexShrink: 0 },
-  rowAmt: { fontSize: 15, fontFamily: app.bold, color: app.ink },
-
-  footerLoader: { paddingVertical: 16, alignItems: 'center' },
-  footerEnd: { textAlign: 'center', paddingVertical: 16, fontSize: 12, color: app.ink4, fontFamily: app.med },
-
-  empty: { alignItems: 'center', paddingTop: 80, gap: app.sp2 },
-  emptyTxt: { fontSize: 16, fontFamily: app.bold, color: app.ink2, marginTop: app.sp2 },
-  emptySub: { fontSize: 13, fontFamily: app.med, color: app.ink4 },
-
-  fab: {
-    position: 'absolute', bottom: 100, right: 20,
-    width: 54, height: 54, borderRadius: 27,
-    alignItems: 'center', justifyContent: 'center',
-    shadowOpacity: 0.4, shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 }, elevation: 8,
-  },
+  avatar: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  avatarTxt: { fontSize: 12.5, fontFamily: font.bold, letterSpacing: 0.2 },
+  cardBody: { flex: 1, minWidth: 0, gap: 3 },
+  cardLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  cardNameWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  cardName: { flexShrink: 1, fontSize: 13.5, fontFamily: font.bold, color: lux.ink, letterSpacing: -0.1 },
+  amtTxt: { fontFamily: font.serif, fontSize: 19, lineHeight: 22, color: lux.ink, letterSpacing: -0.2, flexShrink: 0 },
+  cardMetaRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  cardNum: { fontSize: 11, fontFamily: font.semi, color: '#586B61', flexShrink: 0 },
+  subDot: { width: 2.5, height: 2.5, borderRadius: 2, backgroundColor: '#A9B6AF' },
+  cardDate: { fontSize: 11, fontFamily: font.med, color: lux.inkMuted, flexShrink: 0 },
+  statusPill: { paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 999, flexShrink: 0 },
+  statusTxt: { fontSize: 10, fontFamily: font.bold },
+  cardLine3: { marginTop: 2, paddingTop: 5, borderTopWidth: 1, borderTopColor: '#F0F3F0' },
+  line3LeftWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  line3Txt: { flexShrink: 1, fontSize: 10.5, fontFamily: font.semi },
+  balTxt: { fontSize: 10.5, fontFamily: font.bold, color: lux.red, flexShrink: 0 },
+  mobileTxt: { fontSize: 10.5, fontFamily: font.med, color: lux.inkMuted, flexShrink: 0 },
 });

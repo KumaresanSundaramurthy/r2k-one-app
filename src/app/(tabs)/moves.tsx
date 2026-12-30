@@ -1,12 +1,22 @@
+/**
+ * Stock Moves screen — quiet-luxury inventory timeline built on `@/lib/ModuleUI`.
+ */
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
-import { T } from '@/lib/T';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError, getTimelinePage } from '@/lib/api';
-import { app, fmtNum, txt } from '@/lib/appTheme';
+import { fmtNum, font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
+import { fmtDate } from '@/lib/datePresets';
+import {
+  ModuleEmptyState, ModuleHeader, StatsRibbon, StatsRibbonItem, moduleStyles as ms,
+} from '@/lib/ModuleUI';
+import { T } from '@/lib/T';
+
+type MoveTab = 'All' | 'IN' | 'OUT';
 
 type Move = {
   LedgerUID?: number;
@@ -16,14 +26,18 @@ type Move = {
   TransNumber?: string;
   EffectiveDate?: string;
   CreatedByName?: string;
+  Notes?: string;
 };
 
 export default function Moves() {
   const { session } = useAuth();
+  const dateFmt = session?.GenSettings?.ListDateFormat ?? 'd M Y';
+  const [tab, setTab] = useState<MoveTab>('All');
   const [rows, setRows] = useState<Move[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [more, setMore] = useState(false);
   const [error, setError] = useState('');
   const reqId = useRef(0);
@@ -31,100 +45,144 @@ export default function Moves() {
   const load = useCallback(async (pageNo: number, replace: boolean) => {
     if (!session) return;
     const id = ++reqId.current;
-    replace ? setLoading(true) : setMore(true);
-    setError('');
+    if (replace) { setLoading(true); setError(''); } else setMore(true);
     try {
       const res = await getTimelinePage(session, pageNo, {});
       if (id !== reqId.current) return;
-      setRows(prev => (replace ? res.rows : [...prev, ...res.rows]));
+      setRows((prev) => (replace ? res.rows : [...prev, ...res.rows]));
       setPage(res.pageNo);
       setTotal(res.total);
     } catch (e) {
       if (id !== reqId.current) return;
-      setError(e instanceof ApiError ? e.message : 'Failed to load movements.');
+      setError(e instanceof ApiError ? e.message : 'Failed to load stock movements.');
     } finally {
-      if (id === reqId.current) { setLoading(false); setMore(false); }
+      if (id === reqId.current) { setLoading(false); setMore(false); setRefreshing(false); }
     }
   }, [session]);
 
   useEffect(() => { load(1, true); }, [load]);
 
-  const renderItem = ({ item, index }: { item: Move; index: number }) => {
+  const { inCount, outCount, inQty, outQty, visibleRows } = useMemo(() => {
+    let ic = 0;
+    let oc = 0;
+    let iq = 0;
+    let oq = 0;
+    rows.forEach((r) => {
+      const q = Number(r.Quantity || 0);
+      if (String(r.MovementType || '').toUpperCase() === 'IN') { ic += 1; iq += q; }
+      else { oc += 1; oq += q; }
+    });
+    const list = tab === 'All'
+      ? rows
+      : rows.filter((r) => String(r.MovementType || '').toUpperCase() === tab);
+    return { inCount: ic, outCount: oc, inQty: iq, outQty: oq, visibleRows: list };
+  }, [rows, tab]);
+
+  const ribbonItems: StatsRibbonItem<MoveTab>[] = [
+    { key: 'All', label: 'All', dot: '#B69350', value: String(total), sub: 'Entries' },
+    { key: 'IN', label: 'Stock In', dot: lux.emerald, value: String(inCount), sub: `+${fmtNum(inQty)}` },
+    { key: 'OUT', label: 'Stock Out', dot: lux.red, value: String(outCount), sub: `−${fmtNum(outQty)}` },
+  ];
+
+  const renderItem = ({ item }: { item: Move }) => {
     const isIn = String(item.MovementType || '').toUpperCase() === 'IN';
-    const fg = isIn ? app.green : app.red;
-    const bg = isIn ? app.greenTint : app.redTint;
+    const fg = isIn ? lux.emeraldDeep : lux.red;
+    const bg = isIn ? lux.sageTint : lux.redTint;
+    const dateDisp = fmtDate(String(item.EffectiveDate || ''), dateFmt);
+
     return (
-      <View style={st.row}>
-        <View style={[st.badge, { backgroundColor: bg }]}>
-          <Ionicons name={isIn ? 'arrow-down' : 'arrow-up'} size={16} color={fg} />
+      <View style={st.card}>
+        <View style={[st.iconTile, { backgroundColor: bg }]}>
+          <Ionicons name={isIn ? 'arrow-down-outline' : 'arrow-up-outline'} size={18} color={fg} />
         </View>
-        <View style={st.main}>
-          <T style={st.name} numberOfLines={1}>{item.ItemName || '—'}</T>
-          <T style={st.meta} numberOfLines={1}>
-            {String(item.EffectiveDate || '').slice(0, 10)}
-            {item.TransNumber ? ` · ${item.TransNumber}` : ''}
-            {item.CreatedByName ? ` · ${item.CreatedByName}` : ''}
-          </T>
+        <View style={st.body}>
+          <View style={st.line}>
+            <T style={st.name} numberOfLines={1}>{item.ItemName || 'Product'}</T>
+            <T style={[st.qty, { color: fg }]}>{isIn ? '+' : '−'}{fmtNum(Number(item.Quantity || 0))}</T>
+          </View>
+          <View style={st.line}>
+            <T style={st.meta} numberOfLines={1}>
+              {[dateDisp, item.TransNumber, item.CreatedByName].filter(Boolean).join(' · ') || 'Adjustment'}
+            </T>
+            <View style={[st.pill, { backgroundColor: bg }]}>
+              <T style={[st.pillTxt, { color: fg }]}>{isIn ? 'IN' : 'OUT'}</T>
+            </View>
+          </View>
         </View>
-        <T style={[st.qty, { color: fg }]}>{isIn ? '+' : '−'}{fmtNum(Number(item.Quantity || 0))}</T>
       </View>
     );
   };
 
   return (
-    <View style={st.screen}>
-      <SafeAreaView edges={['top']}>
-        <View style={st.head}>
-          <T style={st.title}>Movements</T>
-          <T style={st.subtitle}>Every stock in &amp; out, newest first</T>
-        </View>
-      </SafeAreaView>
+    <View style={ms.root}>
+      <StatusBar style="light" />
+      <Stack.Screen options={{ headerShown: false }} />
 
-      {loading && rows.length === 0 ? (
-        <View style={st.center}><ActivityIndicator size="large" color={app.coral} /></View>
-      ) : error && rows.length === 0 ? (
-        <View style={st.center}>
-          <T style={st.errTxt}>{error}</T>
-          <Pressable onPress={() => load(1, true)} style={st.retry}><T style={st.retryTxt}>Retry</T></Pressable>
-        </View>
-      ) : (
-        <FlatList
-          data={rows}
-          keyExtractor={(r, i) => String(r.LedgerUID ?? i)}
-          renderItem={renderItem}
-          contentContainerStyle={st.listBody}
-          refreshControl={<RefreshControl refreshing={loading && rows.length > 0} onRefresh={() => load(1, true)} tintColor={app.coral} colors={[app.coral]} />}
-          onEndReachedThreshold={0.4}
-          onEndReached={() => { if (!loading && !more && rows.length < total) load(page + 1, false); }}
-          ListEmptyComponent={<T style={st.empty}>No stock movements yet.</T>}
-          ListFooterComponent={more ? <ActivityIndicator style={{ margin: app.sp4 }} color={app.coral} /> : undefined}
+      <ModuleHeader
+        title="Stock Moves"
+        subtitle={`${total} ${total === 1 ? 'movement' : 'movements'}  ·  Newest first`}
+        badgeIcon="swap-vertical-outline"
+      />
+
+      <View style={ms.pad}>
+        <StatsRibbon
+          items={ribbonItems}
+          activeKey={tab}
+          loaded={!loading || rows.length > 0}
+          onSelect={setTab}
+          marginTop={14}
+          segments={[
+            { value: inQty, color: '#2E8B63' },
+            { value: outQty, color: '#E11D48' },
+          ]}
         />
-      )}
+      </View>
+
+      <View style={{ flex: 1, marginTop: 10 }}>
+        {loading && rows.length === 0 ? (
+          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+        ) : error && rows.length === 0 ? (
+          <View style={ms.center}>
+            <T style={ms.errTxt}>{error}</T>
+            <Pressable onPress={() => load(1, true)} style={ms.retryBtn}><T style={ms.retryTxt}>Retry</T></Pressable>
+          </View>
+        ) : (
+          <FlatList
+            data={visibleRows}
+            keyExtractor={(r, i) => String(r.LedgerUID ?? i)}
+            renderItem={renderItem}
+            ItemSeparatorComponent={() => <View style={{ height: 9 }} />}
+            contentContainerStyle={[ms.listBody, visibleRows.length === 0 && { flexGrow: 1 }]}
+            showsVerticalScrollIndicator={false}
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(1, true); }} tintColor={lux.emerald} colors={[lux.emerald]} />}
+            onEndReachedThreshold={0.4}
+            onEndReached={() => { if (!loading && !more && rows.length < total) load(page + 1, false); }}
+            ListEmptyComponent={<ModuleEmptyState icon="swap-vertical-outline" title="No stock movements yet" subtitle="Stock in & out transactions will appear here" />}
+            ListFooterComponent={
+              more
+                ? <View style={ms.footerLoader}><ActivityIndicator size="small" color={lux.emerald} /></View>
+                : rows.length > 0 && rows.length >= total
+                  ? <T style={ms.footerEnd}>{total} {total === 1 ? 'movement' : 'movements'} shown</T>
+                  : undefined
+            }
+          />
+        )}
+      </View>
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: app.canvas },
-  head: { paddingHorizontal: app.sp4, paddingTop: app.sp3, paddingBottom: app.sp2 },
-  title: { ...txt.displaySm },
-  subtitle: { fontSize: 12.5, color: app.ink3, fontFamily: app.med, marginTop: 2 },
-
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: app.sp8 },
-  errTxt: { color: app.red, marginBottom: app.sp3, textAlign: 'center', fontFamily: app.med },
-  retry: { paddingHorizontal: app.sp5, paddingVertical: app.sp2, backgroundColor: app.coral, borderRadius: 12 },
-  retryTxt: { color: '#fff', fontFamily: app.bold },
-
-  listBody: { padding: app.sp4, paddingTop: app.sp2, paddingBottom: 130 },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: app.sp3,
-    backgroundColor: app.surface, borderRadius: app.rLg, borderWidth: 1, borderColor: app.hair,
-    padding: app.sp4, marginBottom: app.sp2, ...app.card,
+  card: {
+    backgroundColor: lux.white, borderRadius: 17, paddingVertical: 11, paddingHorizontal: 13,
+    flexDirection: 'row', alignItems: 'center', gap: 11, borderWidth: 1, borderColor: lux.line, ...luxShadow,
   },
-  badge: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
-  main: { flex: 1, minWidth: 0 },
-  name: { fontSize: 14.5, color: app.ink, fontFamily: app.bold },
-  meta: { fontSize: 12, color: app.ink4, fontFamily: app.med, marginTop: 3 },
-  qty: { fontSize: 20, fontFamily: app.serif },
-  empty: { textAlign: 'center', color: app.ink4, marginTop: app.sp8, fontFamily: app.med },
+  iconTile: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  body: { flex: 1, minWidth: 0, gap: 3 },
+  line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  name: { flex: 1, fontSize: 13.5, fontFamily: font.bold, color: lux.ink },
+  qty: { fontFamily: font.serif, fontSize: 19, lineHeight: 22, flexShrink: 0 },
+  meta: { flex: 1, fontSize: 11.5, fontFamily: font.med, color: lux.inkMuted },
+  pill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  pillTxt: { fontSize: 9.5, fontFamily: font.bold },
 });

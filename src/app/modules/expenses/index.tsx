@@ -1,49 +1,69 @@
 /**
- * Expenses module screen — uses getExpensePage (separate endpoint from transactions).
+ * Expenses module screen — built on shared `@/lib/ModuleUI` & `@/lib/appTheme`.
  */
-import { Stack, router } from 'expo-router';
-import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl,
-  StyleSheet, TextInput, View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Stack } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
+} from 'react-native';
+
+import { ExpenseRow, InvoiceSummaryStat, TransFilter, getExpensePage } from '@/lib/api';
+import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
+import { useAuth } from '@/lib/auth';
+import { DatePreset, PRESET_GROUPS, PRESET_MAP, fmtDate, presetDates } from '@/lib/datePresets';
+import { OptionSheet, SheetOption } from '@/lib/invoiceKit';
+import {
+  ActiveFilterBar, ActiveFilterPill, FilterPill, FilterSectionLabel, FilterSheet,
+  ModuleEmptyState, ModuleHeader, SearchFilterRow, StatsRibbon, countAmtRibbonItem,
+  moduleStyles as ms, statusPillTone,
+} from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
 
-import { app, fmtMoney } from '@/lib/appTheme';
-import { useAuth } from '@/lib/auth';
-import { Pill, Reveal } from '@/lib/ui';
-import { getExpensePage, ExpenseRow, TransFilter } from '@/lib/api';
-import { DatePreset, fmtDate, presetDates } from '@/lib/datePresets';
-import DateFilterPicker from '@/lib/DateFilterPicker';
+type StatusTab = 'All' | 'Pending' | 'Paid' | 'Drafts' | 'Cancelled';
 
-const STATUS_TONE: Record<string, { bg: string; fg: string }> = {
-  Paid:      { bg: app.greenTint,     fg: app.green },
-  Partial:   { bg: app.amberTint,     fg: app.amber },
-  Pending:   { bg: app.redTint,       fg: app.red },
-  Unpaid:    { bg: app.redTint,       fg: app.red },
-  Cancelled: { bg: app.surfaceSunken, fg: app.ink3 },
+const TAB_TO_STATUS: Record<StatusTab, string | undefined> = {
+  All: undefined, Pending: 'Pending', Paid: 'Paid', Drafts: 'Draft', Cancelled: 'Cancelled',
 };
 
-const ACCENT      = app.red;
-const ACCENT_TINT = app.redTint;
-const ROW_LIMIT   = 25;
+const DATE_OPTIONS: SheetOption[] = PRESET_GROUPS
+  .filter((g) => g.items.some((p) => p.key !== 'custom'))
+  .flatMap((g) => g.items.filter((p) => p.key !== 'custom').map((p) => ({ key: p.key, label: p.label, sub: g.section })));
+
+const QUICK_DATES: DatePreset[] = ['this_month', 'previous_month', 'last_30_days', 'current_fy', 'this_year'];
+const DEFAULT_PRESET: DatePreset = 'current_fy';
+const ROW_LIMIT = 25;
 
 export default function Expenses() {
   const { session } = useAuth();
   const dateFmt: string = session?.GenSettings?.ListDateFormat ?? 'd M Y';
 
-  const [rows, setRows]           = useState<ExpenseRow[]>([]);
-  const [search, setSearch]       = useState('');
-  const [preset, setPreset]       = useState<DatePreset>('this_month');
-  const [loading, setLoading]     = useState(false);
+  const [tab, setTab] = useState<StatusTab>('All');
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+  const [preset, setPreset] = useState<DatePreset>(DEFAULT_PRESET);
+
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [dateOpen, setDateOpen] = useState(false);
+  const [draftTab, setDraftTab] = useState<StatusTab>('All');
+  const [draftPreset, setDraftPreset] = useState<DatePreset>(DEFAULT_PRESET);
+
+  const [rows, setRows] = useState<ExpenseRow[]>([]);
+  const [stats, setStats] = useState<Record<string, InvoiceSummaryStat>>({});
+  const [statsLoaded, setStatsLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError]         = useState('');
-  const [pageNo, setPageNo]       = useState(1);
-  const [total, setTotal]         = useState(0);
+  const [error, setError] = useState('');
+  const [pageNo, setPageNo] = useState(1);
+  const [total, setTotal] = useState(0);
   const reqId = useRef(0);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(search.trim()), 300);
+    return () => clearTimeout(t);
+  }, [search]);
 
   const fetchPage = useCallback(async (pg: number, replace: boolean) => {
     if (!session) return;
@@ -51,210 +71,251 @@ export default function Expenses() {
     if (replace) { setLoading(true); setError(''); } else setLoadingMore(true);
     try {
       const { DateFrom, DateTo } = presetDates(preset);
+      const apiStatus = TAB_TO_STATUS[tab];
       const filter: TransFilter = {
-        ...(search.trim() ? { Name: search.trim() } : {}),
+        ...(debounced ? { Name: debounced } : {}),
+        ...(apiStatus ? { Status: apiStatus } : {}),
         ...(DateFrom ? { DateFrom } : {}),
-        ...(DateTo   ? { DateTo }   : {}),
+        ...(DateTo ? { DateTo } : {}),
       };
       const res = await getExpensePage(session, pg, filter, ROW_LIMIT);
       if (id !== reqId.current) return;
-      setRows(prev => replace ? res.rows : [...prev, ...res.rows]);
+      setRows((prev) => (replace ? res.rows : [...prev, ...res.rows]));
       setTotal(res.total);
       setPageNo(res.pageNo);
+      if (res.summaryStats && Object.keys(res.summaryStats).length > 0) setStats(res.summaryStats);
+      setStatsLoaded(true);
     } catch (e: any) {
       if (id !== reqId.current) return;
       if (replace) setError(e?.message ?? 'Failed to load expenses.');
     } finally {
-      if (id === reqId.current) {
-        setLoading(false); setLoadingMore(false); setRefreshing(false);
-      }
+      if (id === reqId.current) { setLoading(false); setLoadingMore(false); setRefreshing(false); }
     }
-  }, [session, search, preset]);
+  }, [session, debounced, preset, tab]);
 
   useEffect(() => { fetchPage(1, true); }, [fetchPage]);
 
-  const onRefresh    = useCallback(() => { setRefreshing(true); fetchPage(1, true); }, [fetchPage]);
-  const onEndReached = useCallback(() => {
-    if (loadingMore || loading || rows.length >= total) return;
-    fetchPage(pageNo + 1, false);
-  }, [loadingMore, loading, rows.length, total, pageNo, fetchPage]);
+  const statValues = useMemo(() => {
+    if (Object.keys(stats).length > 0) {
+      const sum = (keys: string[]) => keys.reduce(
+        (acc, k) => ({
+          count: acc.count + (Number(stats[k]?.count) || 0),
+          amount: acc.amount + (Number(stats[k]?.amount) || 0),
+        }),
+        { count: 0, amount: 0 },
+      );
+      return {
+        All: sum(['Paid', 'Pending', 'Partial', 'Unpaid', 'Approved']),
+        Pending: sum(['Pending', 'Partial', 'Unpaid']),
+        Paid: sum(['Paid', 'Approved']),
+        Drafts: sum(['Draft']),
+        Cancelled: sum(['Cancelled', 'Rejected']),
+      };
+    }
+    const tally = { All: { count: total, amount: 0 }, Pending: { count: 0, amount: 0 }, Paid: { count: 0, amount: 0 }, Drafts: { count: 0, amount: 0 }, Cancelled: { count: 0, amount: 0 } };
+    rows.forEach((r) => {
+      const amt = Number(r.NetAmount) || 0;
+      const s = String(r.DocStatus ?? 'Pending');
+      tally.All.amount += amt;
+      if (s === 'Paid') { tally.Paid.count += 1; tally.Paid.amount += amt; }
+      else if (s === 'Draft') { tally.Drafts.count += 1; tally.Drafts.amount += amt; }
+      else if (s === 'Cancelled' || s === 'Rejected') { tally.Cancelled.count += 1; tally.Cancelled.amount += amt; }
+      else { tally.Pending.count += 1; tally.Pending.amount += amt; }
+    });
+    return tally;
+  }, [stats, rows, total]);
 
-  const renderItem = ({ item, index }: { item: ExpenseRow; index: number }) => {
-    /* Line 1: expense number */
+  const isCustomDate = preset !== DEFAULT_PRESET;
+  const activeFilterCount = (tab !== 'All' ? 1 : 0) + (isCustomDate ? 1 : 0);
+  const rangeLabel = PRESET_MAP[preset]?.label ?? 'This Month';
+
+  const clearFilters = () => {
+    setSearch(''); setDebounced(''); setTab('All'); setPreset(DEFAULT_PRESET);
+  };
+
+  const activePills: ActiveFilterPill[] = [
+    ...(tab !== 'All' ? [{ key: 'tab', label: tab, onRemove: () => setTab('All') }] : []),
+    ...(isCustomDate ? [{ key: 'date', label: rangeLabel, onRemove: () => setPreset(DEFAULT_PRESET) }] : []),
+  ];
+
+  const ribbonItems = [
+    countAmtRibbonItem<StatusTab>('All', 'All', '#B69350', statValues.All.count, statValues.All.amount),
+    countAmtRibbonItem<StatusTab>('Pending', 'Pend', '#D97706', statValues.Pending.count, statValues.Pending.amount),
+    countAmtRibbonItem<StatusTab>('Paid', 'Paid', lux.emerald, statValues.Paid.count, statValues.Paid.amount),
+    countAmtRibbonItem<StatusTab>('Drafts', 'Draft', '#94A3B8', statValues.Drafts.count, statValues.Drafts.amount),
+    countAmtRibbonItem<StatusTab>('Cancelled', 'Cncl', lux.red, statValues.Cancelled.count, statValues.Cancelled.amount),
+  ];
+
+  const renderItem = ({ item }: { item: ExpenseRow }) => {
     const docNum = (item.ExpenseNumber || '').trim() || `#${item.ExpenseUID}`;
-    /* Line 2: category · date (no dash when category missing) */
-    const label    = item.CategoryName || item.Notes || '';
+    const cat = (item.CategoryName || '').trim() || 'Expense';
+    const notes = (item.Notes || '').trim();
     const dateDisp = fmtDate(item.ExpenseDate, dateFmt);
-    const metaLine = [label, dateDisp].filter(Boolean).join(' · ');
     const statusLabel = item.DocStatus || 'Pending';
-    const tone = STATUS_TONE[statusLabel] ?? STATUS_TONE.Pending;
+    const tone = statusPillTone(statusLabel);
 
     return (
-      <Reveal delay={index * 20}>
-        <View style={st.row}>
-          <View style={[st.rowIcon, { backgroundColor: ACCENT_TINT }]}>
-            <Ionicons name="trending-down-outline" size={18} color={ACCENT} />
-          </View>
-          <View style={st.rowMain}>
-            <T style={st.rowTitle} numberOfLines={1}>{docNum}</T>
-            {!!metaLine && <T style={st.rowMeta} numberOfLines={1}>{metaLine}</T>}
-          </View>
-          <View style={st.rowRight}>
-            <T style={[st.rowAmt, { color: ACCENT }]}>−₹{fmtMoney(item.NetAmount)}</T>
-            <Pill text={statusLabel} tone={tone} />
-          </View>
+      <View style={st.card}>
+        <View style={st.iconTile}>
+          <Ionicons name="trending-down-outline" size={18} color={lux.red} />
         </View>
-      </Reveal>
+        <View style={st.cardBody}>
+          <View style={st.cardLine}>
+            <T style={st.cardName} numberOfLines={1}>{cat}</T>
+            <T style={st.amtTxt} numberOfLines={1}>−₹{fmtIndian(Number(item.NetAmount) || 0)}</T>
+          </View>
+          <View style={st.cardLine}>
+            <View style={st.cardMetaRow}>
+              <T style={st.cardNum} numberOfLines={1}>{docNum}</T>
+              {!!dateDisp && <View style={st.subDot} />}
+              {!!dateDisp && <T style={st.cardDate}>{dateDisp}</T>}
+            </View>
+            <View style={[st.statusPill, { backgroundColor: tone.bg }]}>
+              <T style={[st.statusTxt, { color: tone.fg }]}>{statusLabel}</T>
+            </View>
+          </View>
+          {!!notes && (
+            <View style={[st.cardLine, st.cardLine3]}>
+              <View style={st.line3LeftWrap}>
+                <Ionicons name="document-text-outline" size={11.5} color={lux.inkMuted} />
+                <T style={st.line3Txt} numberOfLines={1}>{notes}</T>
+              </View>
+            </View>
+          )}
+        </View>
+      </View>
     );
   };
 
   return (
-    <View style={st.root}>
-      <Stack.Screen
-        options={{
-          headerLeft: () => (
-            <Pressable onPress={() => router.back()} hitSlop={12} style={st.backBtn}>
-              <Ionicons name="chevron-back" size={26} color={app.ink} />
-            </Pressable>
-          ),
-          headerTitle: () => (
-            <View style={st.headerTitle}>
-              <View style={[st.headerIcon, { backgroundColor: ACCENT_TINT }]}>
-                <Ionicons name="trending-down-outline" size={16} color={ACCENT} />
-              </View>
-              <T style={st.headerTitleTxt}>Expenses</T>
-            </View>
-          ),
-        }}
+    <View style={ms.root}>
+      <StatusBar style="light" />
+      <Stack.Screen options={{ headerShown: false }} />
+
+      <ModuleHeader
+        title="Expenses"
+        subtitle={`${loading && rows.length === 0 ? 'Loading…' : `${total} ${total === 1 ? 'expense' : 'expenses'}`}  ·  ${rangeLabel}`}
+        badgeIcon="trending-down-outline"
       />
 
-      <SafeAreaView edges={['bottom']} style={st.safe}>
+      <View style={ms.pad}>
+        <SearchFilterRow
+          value={search}
+          onChangeText={setSearch}
+          placeholder="Search category, notes or no."
+          activeCount={activeFilterCount}
+          onOpenFilter={() => { setDraftTab(tab); setDraftPreset(preset); setFilterOpen(true); }}
+          accessibilityLabel="Search expenses"
+        />
+        <ActiveFilterBar pills={activePills} onClearAll={clearFilters} />
+        <StatsRibbon
+          items={ribbonItems}
+          activeKey={tab}
+          loaded={statsLoaded}
+          onSelect={setTab}
+          segments={[
+            { value: statValues.Paid.amount, color: '#2E8B63' },
+            { value: statValues.Pending.amount, color: '#E59B2C' },
+            { value: statValues.Drafts.amount, color: '#CBD5E1' },
+          ]}
+        />
+      </View>
 
-        <View style={st.filterRow}>
-          <View style={st.searchWrap}>
-            <Ionicons name="search-outline" size={17} color={app.ink4} />
-            <TextInput
-              style={st.searchInput}
-              value={search}
-              onChangeText={setSearch}
-              placeholder="Search category, notes or no."
-              placeholderTextColor={app.ink4}
-              autoCapitalize="none"
-              returnKeyType="search"
-            />
-            {!!search && (
-              <Pressable onPress={() => setSearch('')} hitSlop={8}>
-                <Ionicons name="close-circle" size={16} color={app.ink4} />
-              </Pressable>
-            )}
-          </View>
-
-          <DateFilterPicker
-            preset={preset}
-            onChange={setPreset}
-            accent={ACCENT}
-            accentTint={ACCENT_TINT}
-            dateFmt={dateFmt}
-          />
-        </View>
-
-        {!loading && total > 0 && (
-          <T style={st.countLine}>{total} expense{total !== 1 ? 's' : ''}</T>
-        )}
-
-        {loading ? (
-          <View style={st.center}><ActivityIndicator size="large" color={ACCENT} /></View>
-        ) : error ? (
-          <View style={st.center}>
-            <T style={st.errTxt}>{error}</T>
-            <Pressable onPress={() => fetchPage(1, true)} style={[st.retry, { backgroundColor: ACCENT }]}>
-              <T style={st.retryTxt}>Retry</T>
-            </Pressable>
+      <View style={{ flex: 1, marginTop: 10 }}>
+        {loading && rows.length === 0 ? (
+          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+        ) : error && rows.length === 0 ? (
+          <View style={ms.center}>
+            <T style={ms.errTxt}>{error}</T>
+            <Pressable onPress={() => fetchPage(1, true)} style={ms.retryBtn}><T style={ms.retryTxt}>Retry</T></Pressable>
           </View>
         ) : (
           <FlatList
             data={rows}
-            keyExtractor={r => String(r.ExpenseUID)}
+            keyExtractor={(r) => String(r.ExpenseUID)}
             renderItem={renderItem}
-            contentContainerStyle={st.listBody}
-            refreshControl={
-              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={ACCENT} colors={[ACCENT]} />
-            }
-            onEndReached={onEndReached}
-            onEndReachedThreshold={0.3}
+            ItemSeparatorComponent={() => <View style={{ height: 9 }} />}
+            contentContainerStyle={[ms.listBody, rows.length === 0 && { flexGrow: 1 }]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); fetchPage(1, true); }} tintColor={lux.emerald} colors={[lux.emerald]} />}
+            onEndReached={() => { if (!loadingMore && !loading && rows.length < total) fetchPage(pageNo + 1, false); }}
+            onEndReachedThreshold={0.35}
             ListFooterComponent={
               loadingMore
-                ? <View style={st.footerLoader}><ActivityIndicator size="small" color={ACCENT} /></View>
-                : rows.length >= total && rows.length > 0
-                  ? <T style={st.footerEnd}>All caught up</T>
+                ? <View style={ms.footerLoader}><ActivityIndicator size="small" color={lux.emerald} /></View>
+                : rows.length > 0 && rows.length >= total
+                  ? <T style={ms.footerEnd}>{total} {total === 1 ? 'expense' : 'expenses'} shown</T>
                   : undefined
             }
             ListEmptyComponent={
-              <View style={st.empty}>
-                <Ionicons name="trending-down-outline" size={40} color={app.ink4} />
-                <T style={st.emptyTxt}>No expenses found</T>
-                <T style={st.emptySub}>Try a different search or date range</T>
-              </View>
+              <ModuleEmptyState
+                icon="trending-down-outline"
+                title="No expenses found"
+                actionLabel={debounced || activeFilterCount > 0 ? 'Clear filters' : undefined}
+                onAction={debounced || activeFilterCount > 0 ? clearFilters : undefined}
+              />
             }
           />
         )}
-      </SafeAreaView>
+      </View>
 
-      <Pressable
-        style={[st.fab, { backgroundColor: ACCENT, shadowColor: ACCENT }]}
-        onPress={() => { /* TODO: navigate to create expense form */ }}
+      <FilterSheet
+        visible={filterOpen}
+        title="Filter Expenses"
+        subtitle="Refine by status or date period"
+        onClose={() => setFilterOpen(false)}
+        onReset={() => { setDraftTab('All'); setDraftPreset(DEFAULT_PRESET); }}
+        onApply={() => { setTab(draftTab); setPreset(draftPreset); setFilterOpen(false); }}
       >
-        <Ionicons name="add" size={26} color="#fff" />
-      </Pressable>
+        <FilterSectionLabel title="STATUS" />
+        <View style={ms.chipGrid}>
+          {(['All', 'Pending', 'Paid', 'Drafts', 'Cancelled'] as StatusTab[]).map((k) => (
+            <FilterPill key={k} label={k} active={draftTab === k} onPress={() => setDraftTab(k)} />
+          ))}
+        </View>
+        <FilterSectionLabel
+          title="DATE RANGE"
+          actionLabel="All ranges ›"
+          onAction={() => { setFilterOpen(false); setTimeout(() => setDateOpen(true), 120); }}
+        />
+        <View style={ms.chipGrid}>
+          {QUICK_DATES.map((pk) => (
+            <FilterPill key={pk} label={PRESET_MAP[pk].label} active={draftPreset === pk} onPress={() => setDraftPreset(pk)} />
+          ))}
+        </View>
+      </FilterSheet>
+
+      <OptionSheet
+        visible={dateOpen}
+        title="Date range"
+        subtitle="Select expense period"
+        options={DATE_OPTIONS}
+        selectedKey={draftPreset}
+        onSelect={(key) => { setDraftPreset(key as DatePreset); setDateOpen(false); setTimeout(() => setFilterOpen(true), 120); }}
+        onClose={() => { setDateOpen(false); setTimeout(() => setFilterOpen(true), 120); }}
+      />
     </View>
   );
 }
 
 const st = StyleSheet.create({
-  root: { flex: 1, backgroundColor: app.canvas },
-  safe: { flex: 1 },
-  backBtn: { paddingHorizontal: 4 },
-  headerTitle: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  headerIcon: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  headerTitleTxt: { fontSize: 16, fontFamily: app.bold, color: app.ink },
-  filterRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 8,
-    marginHorizontal: app.sp4, marginBottom: 6,
-    zIndex: 100,
+  card: {
+    backgroundColor: lux.white, borderRadius: 17, paddingVertical: 11, paddingHorizontal: 13,
+    flexDirection: 'row', alignItems: 'center', gap: 11, borderWidth: 1, borderColor: lux.line, ...luxShadow,
   },
-  searchWrap: {
-    flex: 3, flexDirection: 'row', alignItems: 'center', gap: 8,
-    height: 44, borderRadius: 13, paddingHorizontal: 12,
-    backgroundColor: app.surface, borderWidth: 1, borderColor: app.hair, ...app.card,
-  },
-  searchInput: { flex: 1, fontSize: 14, color: app.ink, fontFamily: app.med },
-  countLine: { fontSize: 11.5, fontFamily: app.med, color: app.ink4, marginHorizontal: app.sp4, marginBottom: 6 },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: app.sp8 },
-  errTxt: { color: app.red, textAlign: 'center', marginBottom: app.sp3, fontFamily: app.med },
-  retry: { paddingHorizontal: app.sp5, paddingVertical: app.sp2, borderRadius: 12 },
-  retryTxt: { color: '#fff', fontFamily: app.bold },
-  listBody: { paddingHorizontal: app.sp4, paddingBottom: 110, gap: app.sp2 },
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: app.sp3,
-    backgroundColor: app.surface, borderRadius: app.rLg,
-    borderWidth: 1, borderColor: app.hair, padding: app.sp4, ...app.card,
-  },
-  rowIcon: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
-  rowMain: { flex: 1, minWidth: 0 },
-  rowTitle: { fontSize: 14, fontFamily: app.bold, color: app.ink },
-  rowMeta: { fontSize: 12, fontFamily: app.med, color: app.ink3, marginTop: 2 },
-  rowRight: { alignItems: 'flex-end', gap: 4 },
-  rowAmt: { fontSize: 15, fontFamily: app.bold },
-  footerLoader: { paddingVertical: 16, alignItems: 'center' },
-  footerEnd: { textAlign: 'center', paddingVertical: 16, fontSize: 12, color: app.ink4, fontFamily: app.med },
-  empty: { alignItems: 'center', paddingTop: 80, gap: app.sp2 },
-  emptyTxt: { fontSize: 16, fontFamily: app.bold, color: app.ink2, marginTop: app.sp2 },
-  emptySub: { fontSize: 13, fontFamily: app.med, color: app.ink4 },
-  fab: {
-    position: 'absolute', bottom: 100, right: 20,
-    width: 54, height: 54, borderRadius: 27,
-    alignItems: 'center', justifyContent: 'center',
-    shadowOpacity: 0.4, shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 }, elevation: 8,
-  },
+  iconTile: { width: 38, height: 38, borderRadius: 12, backgroundColor: lux.redTint, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  cardBody: { flex: 1, minWidth: 0, gap: 3 },
+  cardLine: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  cardName: { flexShrink: 1, fontSize: 13.5, fontFamily: font.bold, color: lux.ink },
+  amtTxt: { fontFamily: font.serif, fontSize: 19, lineHeight: 22, color: lux.red, flexShrink: 0 },
+  cardMetaRow: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  cardNum: { fontSize: 11, fontFamily: font.semi, color: '#586B61', flexShrink: 0 },
+  subDot: { width: 2.5, height: 2.5, borderRadius: 2, backgroundColor: '#A9B6AF' },
+  cardDate: { fontSize: 11, fontFamily: font.med, color: lux.inkMuted, flexShrink: 0 },
+  statusPill: { paddingHorizontal: 8, paddingVertical: 2.5, borderRadius: 999, flexShrink: 0 },
+  statusTxt: { fontSize: 10, fontFamily: font.bold },
+  cardLine3: { marginTop: 2, paddingTop: 5, borderTopWidth: 1, borderTopColor: '#F0F3F0' },
+  line3LeftWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 4 },
+  line3Txt: { flexShrink: 1, fontSize: 10.5, fontFamily: font.med, color: lux.inkMuted },
 });

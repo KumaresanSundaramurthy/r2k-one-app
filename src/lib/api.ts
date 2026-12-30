@@ -235,6 +235,13 @@ export type TransRow = {
   UniqueNumber: string;
   /** COALESCE(CustomerName, VendorName) returned as PartyName by the API */
   PartyName?: string;
+  PartyArea?: string | null;
+  MobileNumber?: string | null;
+  ValidityDate?: string | null;
+  PaymentModes?: string | null;
+  PaymentCount?: number | string;
+  PayBankName?: string | null;
+  AttachmentCount?: number | string;
   NetAmount: number;
   PaidAmount?: number;
   /** Ts.DocStatus aliased as Status by the API */
@@ -267,13 +274,14 @@ export async function getTransPage(
   rowLimit = 25,
 ) {
   const r = await request(`api/transactions/getPageDetails/${moduleUID}/${pageNo}`, {
-    query: { ...ctx(session), RowLimit: rowLimit, Filter: filter },
+    query: { ...ctx(session), RowLimit: rowLimit, ShowStats: 1, Filter: filter },
   });
   return {
     rows: (r.Data ?? []) as TransRow[],
     total: Number(r.TotalCount ?? 0),
     pageNo: Number(r.PageNo ?? pageNo),
     rowLimit: Number(r.RowLimit ?? rowLimit),
+    summaryStats: (r.SummaryStats ?? {}) as Record<string, InvoiceSummaryStat>,
   };
 }
 
@@ -304,6 +312,78 @@ export async function getExpensePage(session: Session, pageNo: number, filter: T
     total: Number(r.TotalCount ?? 0),
     pageNo: Number(r.PageNo ?? pageNo),
     rowLimit: Number(r.RowLimit ?? rowLimit),
+    summaryStats: (r.SummaryStats ?? {}) as Record<string, InvoiceSummaryStat>,
+  };
+}
+
+export type PaymentRow = {
+  PaymentUID: number | string;
+  PaymentUniqueNumber?: string | null;
+  PaymentDate?: string | null;
+  Amount: number | string;
+  PartyType?: string | null;
+  PartyName?: string | null;
+  PaymentTypeName?: string | null;
+  TransNumber?: string | null;
+  BankName?: string | null;
+  ReferenceNo?: string | null;
+  Direction?: string | null;
+  IsCancelled?: number | string;
+  ExcessAmount?: number | string;
+  SourceType?: string | null;
+  Notes?: string | null;
+};
+
+export async function getPaymentPage(session: Session, pageNo: number, filter: TransFilter, rowLimit = 25) {
+  const r = await request(`api/payments/getPaymentsPageDetails/${pageNo}`, {
+    query: { ...ctx(session), RowLimit: rowLimit, Filter: filter },
+  });
+  return {
+    rows: (r.Data ?? []) as PaymentRow[],
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+    rowLimit: Number(r.RowLimit ?? rowLimit),
+  };
+}
+
+export async function getPaymentStats(session: Session, filter: TransFilter) {
+  const r = await request('api/payments/getStats', {
+    query: { ...ctx(session), Filter: filter },
+  });
+  const s = (r.Stats ?? {}) as Record<string, unknown>;
+  return {
+    CashIn: Number(s.CashIn ?? 0),
+    CashOut: Number(s.CashOut ?? 0),
+    BankIn: Number(s.BankIn ?? 0),
+    BankOut: Number(s.BankOut ?? 0),
+  };
+}
+
+export type IndirectIncomeRow = {
+  IncomeUID: number | string;
+  IncomeNumber?: string | null;
+  IncomeDate?: string | null;
+  NetAmount: number | string;
+  PaidAmount?: number | string;
+  CategoryName?: string | null;
+  Notes?: string | null;
+  DocStatus?: string | null;
+  PaymentModes?: string | null;
+  PaymentCount?: number | string;
+  PayBankName?: string | null;
+  AttachCount?: number | string;
+};
+
+export async function getIndirectIncomePage(session: Session, pageNo: number, filter: TransFilter, rowLimit = 25) {
+  const r = await request(`api/indirectincome/getPageDetails/${pageNo}`, {
+    query: { ...ctx(session), RowLimit: rowLimit, Filter: filter },
+  });
+  return {
+    rows: (r.Data ?? []) as IndirectIncomeRow[],
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+    rowLimit: Number(r.RowLimit ?? rowLimit),
+    summaryStats: (r.SummaryStats ?? {}) as Record<string, InvoiceSummaryStat>,
   };
 }
 
@@ -610,4 +690,526 @@ export async function deleteInvoice(
   body: { TransUID: number; CancelPaymentAction?: string },
 ) {
   return request('api/invoices/deleteInvoice', { body: { ...ctx(session), ...body } });
+}
+
+/* ── Vendor picker & shared Transaction Forms (Quotations, Purchases, Expenses) ── */
+
+export async function searchVendors(session: Session, term: string): Promise<InvoiceCustomer[]> {
+  const r = await request('api/transactions/searchVendors', {
+    query: { orgId: session.Org.OrgUID, term: term.trim() },
+  });
+  const lists = (r.Lists ?? []) as Array<Record<string, any>>;
+  return lists.map((v) => ({
+    id: Number(v.id ?? 0),
+    text: v.text,
+    name: String(v.name ?? v.text ?? 'Vendor'),
+    area: v.area ?? '',
+    balance: Number(v.balance ?? 0),
+    balanceType: v.balanceType,
+  }));
+}
+
+export async function getQuotationFormData(session: Session, transUID = 0): Promise<InvoiceFormData & { DefaultValidityDays?: number; DefaultValidityDate?: string }> {
+  const r = await request('api/quotations/getFormData', {
+    query: { ...ctx(session), TransUID: transUID },
+  });
+  return r as unknown as InvoiceFormData & { DefaultValidityDays?: number; DefaultValidityDate?: string };
+}
+
+export async function saveQuotation(session: Session, payload: Record<string, unknown>, transUID?: number) {
+  const path = transUID && transUID > 0 ? 'api/quotations/updateQuotation' : 'api/quotations/addQuotation';
+  const r = await request(path, {
+    body: { ...ctx(session), ...(transUID && transUID > 0 ? { TransUID: transUID } : {}), ...payload },
+  });
+  return {
+    transUID: Number(r.TransUID ?? transUID ?? 0),
+    token: String(r.Token ?? ''),
+    message: String(r.Message ?? ''),
+  };
+}
+
+export async function getPurchaseFormData(session: Session, transUID = 0): Promise<InvoiceFormData> {
+  const r = await request('api/purchases/getFormData', {
+    query: { ...ctx(session), TransUID: transUID },
+  });
+  return r as unknown as InvoiceFormData;
+}
+
+export async function savePurchase(session: Session, payload: Record<string, unknown>, transUID?: number) {
+  const path = transUID && transUID > 0 ? 'api/purchases/updatePurchase' : 'api/purchases/addPurchase';
+  const r = await request(path, {
+    body: { ...ctx(session), ...(transUID && transUID > 0 ? { TransUID: transUID } : {}), ...payload },
+  });
+  return {
+    transUID: Number(r.TransUID ?? transUID ?? 0),
+    token: String(r.Token ?? ''),
+    message: String(r.Message ?? ''),
+  };
+}
+
+export type ExpenseCategory = { CategoryUID: number | string; CategoryName: string };
+
+export async function getExpenseCreateData(session: Session): Promise<{
+  Categories: ExpenseCategory[];
+  PaymentTypes: InvoicePaymentType[];
+  BankAccounts: InvoiceBankAccount[];
+}> {
+  const r = await request('api/expenses/getPageData', { query: ctx(session) });
+  return {
+    Categories: (r.Categories ?? []) as ExpenseCategory[],
+    PaymentTypes: (r.PaymentTypes ?? []) as InvoicePaymentType[],
+    BankAccounts: (r.BankAccounts ?? []) as InvoiceBankAccount[],
+  };
+}
+
+export async function saveExpense(session: Session, payload: Record<string, unknown>, expenseUID?: number) {
+  const path = expenseUID && expenseUID > 0 ? 'api/expenses/updateExpense' : 'api/expenses/addExpense';
+  const r = await request(path, {
+    body: { ...ctx(session), ...(expenseUID && expenseUID > 0 ? { ExpenseUID: expenseUID } : {}), ...payload },
+  });
+  return {
+    expenseUID: Number(r.ExpenseUID ?? expenseUID ?? 0),
+    expenseNumber: String(r.ExpenseNumber ?? ''),
+    message: String(r.Message ?? ''),
+  };
+}
+
+/* ── Masters: Customers, Vendors, Purchase Price Lists ── */
+
+export type CustomerListRow = {
+  CustomerUID: number | string;
+  Name: string;
+  CompanyName?: string | null;
+  Area?: string | null;
+  MobileNumber?: string | null;
+  EmailAddress?: string | null;
+  GSTIN?: string | null;
+  ClosingBalance?: number | string;
+  ClosingBalanceType?: string | null;
+  CustomerTypeName?: string | null;
+  CreditLimit?: number | string;
+  IsActive?: number | string;
+  Image?: string | null;
+};
+
+export async function getCustomersPage(session: Session, pageNo: number, search = '', rowLimit = 25) {
+  const filter = search.trim() ? { SearchAllData: search.trim() } : {};
+  const r = await request(`api/customers/getCustomersPageDetails/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: filter },
+  });
+  return {
+    rows: (r.Data ?? []) as CustomerListRow[],
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+  };
+}
+
+export async function getCustomerStats(session: Session): Promise<Record<string, number>> {
+  const r = await request('api/customers/getCustomerStats', { query: { orgId: session.Org.OrgUID } });
+  const d = (r.Data ?? {}) as Record<string, unknown>;
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(d)) out[k] = Number(v ?? 0) || 0;
+  return out;
+}
+
+export type VendorListRow = {
+  VendorUID: number | string;
+  Name: string;
+  CompanyName?: string | null;
+  VendorNumber?: string | null;
+  Area?: string | null;
+  MobileNumber?: string | null;
+  EmailAddress?: string | null;
+  GSTIN?: string | null;
+  ClosingBalance?: number | string;
+  ClosingBalanceType?: string | null;
+  IsActive?: number | string;
+  Image?: string | null;
+};
+
+export async function getVendorsPage(session: Session, pageNo: number, search = '', rowLimit = 25) {
+  const filter = search.trim() ? { SearchAllData: search.trim() } : {};
+  const r = await request(`api/vendors/getVendorsPageDetails/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: filter },
+  });
+  return {
+    rows: (r.Data ?? []) as VendorListRow[],
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+  };
+}
+
+export type PriceListRow = {
+  PriceListUID: number | string;
+  ProductUID: number | string;
+  VendorUID: number | string;
+  ItemName?: string | null;
+  SKU?: string | null;
+  VendorName?: string | null;
+  PurchasePrice?: number | string;
+  IsPurchasePriceIncl?: number | string;
+  TaxPct?: number | string;
+  Qty?: number | string;
+  Unit?: string | null;
+  TotalAmt?: number | string;
+  HSNCode?: string | null;
+  LastUniqueNumber?: string | null;
+  LastPurchaseDate?: string | null;
+};
+
+export async function getPriceListPage(session: Session, pageNo: number, search = '', rowLimit = 25) {
+  const filter = search.trim() ? { search: search.trim() } : {};
+  const r = await request(`api/purchasepricelist/getPageDetails/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, branchId: session.Org.BranchUID || 1, RowLimit: rowLimit, Filter: filter },
+  });
+  return {
+    rows: (r.Data ?? []) as PriceListRow[],
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+  };
+}
+
+/* ── Accounting & Reports ── */
+
+export async function getDayBook(session: Session, date: string) {
+  const r = await request('api/reports/getDayBookData', {
+    query: { orgId: session.Org.OrgUID, date },
+  });
+  return (r.entries ?? r.rows ?? []) as Array<Record<string, any>>;
+}
+
+export async function getPartyLedger(
+  session: Session,
+  partyType: 'C' | 'S',
+  partyUID: number,
+  from: string,
+  to: string,
+) {
+  const endpoint = partyType === 'C' ? 'api/reports/getCustomerLedgerData' : 'api/reports/getSupplierLedgerData';
+  const idParam = partyType === 'C' ? { customerUID: partyUID } : { vendorUID: partyUID };
+  const r = await request(endpoint, {
+    query: { orgId: session.Org.OrgUID, ...idParam, from, to },
+  });
+  return {
+    opening: (r.opening ?? { debit: 0, credit: 0 }) as { debit: number; credit: number },
+    rows: (r.rows ?? []) as Array<Record<string, any>>,
+  };
+}
+
+export async function getGstr3b(session: Session, month: number, year: number) {
+  const r = await request('api/reports/getGstr3bData', {
+    query: { orgId: session.Org.OrgUID, month, year },
+  });
+  return {
+    outward: (r.outward ?? {}) as Record<string, any>,
+    itc: (r.itc ?? {}) as Record<string, any>,
+  };
+}
+
+export async function getReportBankAccounts(session: Session) {
+  const r = await request('api/reports/getBankAccounts', {
+    query: { orgId: session.Org.OrgUID },
+  });
+  return (r.Data ?? []) as Array<{ BankAccountUID: number | string; AccountName?: string; BankName?: string; IsCash?: number | string }>;
+}
+
+export async function getBankStatement(session: Session, from: string, to: string, account = '') {
+  const r = await request('api/reports/getBankStatementData', {
+    query: { orgId: session.Org.OrgUID, from, to, ...(account ? { account } : {}) },
+  });
+  return (r.rows ?? []) as Array<Record<string, any>>;
+}
+
+export async function getPLStatement(session: Session, from: string, to: string) {
+  const r = await request('api/reports/getPLStatementData', {
+    query: { orgId: session.Org.OrgUID, from, to },
+  });
+  return (r.rows ?? []) as Array<Record<string, any>>;
+}
+
+export type TransactionDetailData = {
+  Header: Record<string, any>;
+  Items: Array<Record<string, any>>;
+  Payments: Array<Record<string, any>>;
+  PaidTotal: number;
+  Attachments: Array<Record<string, any>>;
+  OrgInfo?: Record<string, any> | null;
+  Permissions?: { CanEdit?: boolean };
+};
+
+/** Unified read-only detail payload for all transaction modules (101, 102, 104, 105, 106, 108, 112, 113). */
+export async function getTransactionDetail(
+  session: Session,
+  moduleUID: number,
+  transUID: number,
+): Promise<TransactionDetailData> {
+  const r = await request('api/transactions/getTransactionDetail', {
+    query: { orgId: session.Org.OrgUID, TransUID: transUID, ModuleUID: moduleUID, PrintType: 'view' },
+  });
+  return {
+    Header: (r.Header ?? {}) as Record<string, any>,
+    Items: (r.Items ?? []) as Array<Record<string, any>>,
+    Payments: (r.Payments ?? []) as Array<Record<string, any>>,
+    PaidTotal: Number(r.PaidTotal ?? 0) || 0,
+    Attachments: (r.Attachments ?? []) as Array<Record<string, any>>,
+    OrgInfo: (r.OrgInfo ?? null) as Record<string, any> | null,
+    Permissions: (r.Permissions ?? {}) as { CanEdit?: boolean },
+  };
+}
+
+/* ── Master Detail Overlays (Customers, Vendors, Products) ── */
+
+export type PartyDetailData = {
+  Data: Record<string, any>;
+  BankDetails: Array<Record<string, any>>;
+  BillingAddr: Record<string, any> | null;
+  ShippingAddr: Record<string, any> | null;
+  Attachments: Array<Record<string, any>>;
+};
+
+export async function getCustomerDetail(session: Session, customerUID: number): Promise<PartyDetailData> {
+  const r = await request(`api/customers/getCustomerForModal/${customerUID}`, {
+    query: { orgId: session.Org.OrgUID },
+  });
+  return {
+    Data: (r.Data ?? {}) as Record<string, any>,
+    BankDetails: (r.BankDetails ?? []) as Array<Record<string, any>>,
+    BillingAddr: (r.BillingAddr ?? null) as Record<string, any> | null,
+    ShippingAddr: (r.ShippingAddr ?? null) as Record<string, any> | null,
+    Attachments: (r.Attachments ?? []) as Array<Record<string, any>>,
+  };
+}
+
+export async function getVendorDetail(session: Session, vendorUID: number): Promise<PartyDetailData> {
+  const r = await request(`api/vendors/getVendorForModal/${vendorUID}`, {
+    query: { orgId: session.Org.OrgUID },
+  });
+  return {
+    Data: (r.Data ?? {}) as Record<string, any>,
+    BankDetails: (r.BankDetails ?? []) as Array<Record<string, any>>,
+    BillingAddr: (r.BillingAddr ?? null) as Record<string, any> | null,
+    ShippingAddr: (r.ShippingAddr ?? null) as Record<string, any> | null,
+    Attachments: (r.Attachments ?? []) as Array<Record<string, any>>,
+  };
+}
+
+export type ProductDetailData = {
+  Data: Record<string, any>;
+  Attachments: Array<Record<string, any>>;
+  Variants: Array<Record<string, any>>;
+  RentalConfig?: Record<string, any> | null;
+};
+
+export async function getProductDetail(session: Session, productUID: number): Promise<ProductDetailData> {
+  const r = await request('api/products/retrieveProductDetails', {
+    query: { orgId: session.Org.OrgUID, ItemUID: productUID },
+  });
+  return {
+    Data: (r.Data ?? {}) as Record<string, any>,
+    Attachments: (r.Attachments ?? []) as Array<Record<string, any>>,
+    Variants: (r.Variants ?? []) as Array<Record<string, any>>,
+    RentalConfig: (r.RentalConfig ?? null) as Record<string, any> | null,
+  };
+}
+
+/* ── Generic Report & Accounting Helpers ── */
+
+export async function fetchReportEndpoint(
+  session: Session,
+  endpoint: string,
+  params: Record<string, unknown> = {},
+): Promise<Record<string, any>> {
+  return request(`api/reports/${endpoint}`, {
+    query: { orgId: session.Org.OrgUID, ...params },
+  });
+}
+
+export async function getChartOfAccountsPage(session: Session, pageNo = 1, search = '', rowLimit = 40) {
+  const filter = search.trim() ? { SearchAllData: search.trim() } : {};
+  const r = await request(`api/accounting/getChartOfAccountsPage/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: JSON.stringify(filter) },
+  });
+  return {
+    rows: (r.Data ?? []) as Array<Record<string, any>>,
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+    stats: (r.Stats ?? {}) as Record<string, any>,
+  };
+}
+
+export async function getJournalListPage(session: Session, pageNo = 1, search = '', rowLimit = 30) {
+  const filter = search.trim() ? { SearchAllData: search.trim() } : {};
+  const r = await request(`api/accounting/getJournalListPage/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: JSON.stringify(filter) },
+  });
+  return {
+    rows: (r.Data ?? []) as Array<Record<string, any>>,
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+    stats: (r.Stats ?? {}) as Record<string, any>,
+  };
+}
+
+/* ── Account, Organisation & Settings Helpers ── */
+
+export async function getOrganisationDetails(session: Session) {
+  const r = await request('api/organisation/getOrganisationDetails', { query: { orgId: session.Org.OrgUID } });
+  return {
+    org: (r.EditOrgData ?? {}) as Record<string, any>,
+    billing: (r.BillOrgAddrData ?? null) as Record<string, any> | null,
+    shipping: (r.ShipOrgAddrList ?? []) as Array<Record<string, any>>,
+  };
+}
+
+export async function getBranchesPage(session: Session, pageNo = 1, rowLimit = 30) {
+  const r = await request(`api/branches/getPageDetails/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit },
+  });
+  return {
+    rows: (r.Data ?? []) as Array<Record<string, any>>,
+    total: Number(r.TotalCount ?? 0),
+  };
+}
+
+export async function getUsersPage(session: Session, pageNo = 1, search = '', rowLimit = 30) {
+  const filter = search.trim() ? { Name: search.trim() } : {};
+  const r = await request(`api/users/getPageDetails/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, userId: session.User.UserUID, RowLimit: rowLimit, Filter: JSON.stringify(filter) },
+  });
+  return {
+    rows: (r.Data ?? []) as Array<Record<string, any>>,
+    total: Number(r.TotalCount ?? 0),
+    stats: (r.Stats ?? {}) as Record<string, any>,
+  };
+}
+
+export async function getBankList(session: Session) {
+  const r = await request('api/settings/getBankList', { query: { orgId: session.Org.OrgUID } });
+  return (r.Data ?? []) as Array<Record<string, any>>;
+}
+
+export async function getGeneralSettingsData(session: Session) {
+  const r = await request('api/settings/generalsettings', { query: { orgId: session.Org.OrgUID } });
+  return {
+    gen: (r.GenSettings ?? {}) as Record<string, any>,
+    prod: (r.ProdSettings ?? {}) as Record<string, any>,
+    trans: (r.TransSettings ?? {}) as Record<string, any>,
+  };
+}
+
+export async function getPrefixConfigList(session: Session) {
+  const r = await request('api/settings/getPrefixConfigList', { query: { orgId: session.Org.OrgUID } });
+  return {
+    rows: (r.Data ?? []) as Array<Record<string, any>>,
+    modules: (r.Modules ?? {}) as Record<string, any>,
+  };
+}
+
+export async function getThermalConfigList(session: Session) {
+  const r = await request('api/settings/thermalconfig', { query: { orgId: session.Org.OrgUID } });
+  return {
+    rows: (r.Data ?? []) as Array<Record<string, any>>,
+    transTypes: (r.TransTypes ?? {}) as Record<string, any>,
+  };
+}
+
+export async function getReminderRules(session: Session) {
+  try {
+    const r = await request('api/reminders', { query: { orgId: session.Org.OrgUID } });
+    return (r.rules ?? r.Data ?? []) as Array<Record<string, any>>;
+  } catch {
+    return [] as Array<Record<string, any>>;
+  }
+}
+
+export async function getActivityLogPage(session: Session, pageNo = 1, search = '', rowLimit = 30) {
+  const filter = search.trim() ? { Search: search.trim() } : {};
+  const r = await request(`api/activitylog/getPageDetails/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: JSON.stringify(filter) },
+  });
+  return {
+    rows: (r.Data ?? []) as Array<Record<string, any>>,
+    total: Number(r.TotalCount ?? 0),
+  };
+}
+
+export async function getDriveItems(session: Session, parentUID = 0) {
+  const r = await request('api/mydrive/getItems', {
+    query: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ParentUID: parentUID },
+  });
+  return {
+    items: (r.Items ?? []) as Array<Record<string, any>>,
+    usedBytes: Number(r.UsedBytes ?? 0),
+    quotaBytes: Number(r.QuotaBytes ?? 104857600),
+  };
+}
+
+/* ── Master CRUD: Customers, Vendors, Products ── */
+
+export async function saveCustomer(session: Session, payload: Record<string, unknown>, customerUID?: number) {
+  const isEdit = !!(customerUID && customerUID > 0);
+  const path = isEdit ? 'api/customers/updateCustomerData' : 'api/customers/addCustomerData';
+  return request(path, {
+    body: { ...ctx(session), ...(isEdit ? { CustomerUID: customerUID } : {}), ...payload },
+  });
+}
+
+export async function deleteCustomer(session: Session, customerUID: number) {
+  return request('api/customers/deleteCustomerData', {
+    body: { ...ctx(session), CustomerUID: customerUID },
+  });
+}
+
+export async function saveVendor(session: Session, payload: Record<string, unknown>, vendorUID?: number) {
+  const isEdit = !!(vendorUID && vendorUID > 0);
+  const path = isEdit ? 'api/vendors/updateVendorData' : 'api/vendors/addVendorData';
+  return request(path, {
+    body: { ...ctx(session), ...(isEdit ? { VendorUID: vendorUID } : {}), ...payload },
+  });
+}
+
+export async function deleteVendor(session: Session, vendorUID: number) {
+  return request('api/vendors/deleteVendorData', {
+    body: { ...ctx(session), VendorUID: vendorUID },
+  });
+}
+
+export type ProductDropdowns = {
+  primaryUnit: Array<Record<string, any>>;
+  discType: Array<Record<string, any>>;
+  prodType: Array<Record<string, any>>;
+  prodTax: Array<Record<string, any>>;
+  taxDetails: Array<Record<string, any>>;
+  categories: Array<Record<string, any>>;
+  brands: Array<Record<string, any>>;
+};
+
+export async function getProductDropdowns(session: Session): Promise<ProductDropdowns> {
+  const r = await request('api/products/getDropdownCache', {
+    body: { orgId: session.Org.OrgUID },
+  });
+  const d = (r.Data ?? {}) as Record<string, any>;
+  return {
+    primaryUnit: Array.isArray(d.primaryUnit) ? d.primaryUnit : [],
+    discType: Array.isArray(d.discType) ? d.discType : [],
+    prodType: Array.isArray(d.prodType) ? d.prodType : [],
+    prodTax: Array.isArray(d.prodTax) ? d.prodTax : [],
+    taxDetails: Array.isArray(d.taxDetails) ? d.taxDetails : [],
+    categories: Array.isArray(d.categories) ? d.categories : [],
+    brands: Array.isArray(d.brands) ? d.brands : [],
+  };
+}
+
+export async function saveProduct(session: Session, payload: Record<string, unknown>, productUID?: number) {
+  const isEdit = !!(productUID && productUID > 0);
+  const path = isEdit ? 'api/products/updateProductData' : 'api/products/addProductData';
+  return request(path, {
+    body: { ...ctx(session), ...(isEdit ? { ProductUID: productUID } : {}), ...payload },
+  });
+}
+
+export async function deleteProduct(session: Session, productUID: number) {
+  return request('api/products/deleteProductDetails', {
+    body: { ...ctx(session), ProductUID: productUID },
+  });
 }

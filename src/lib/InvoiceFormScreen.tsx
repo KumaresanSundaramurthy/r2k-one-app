@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View,
@@ -18,6 +19,7 @@ import {
   fmtRate, gstCodeForState, initialsOf, inr2, inrSmart, payChipLabel, previewInvoiceNumber, relativeDay, round2,
   todayYmd,
 } from '@/lib/invoiceKit';
+import { ModuleHeader } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
 
 const ITEM_TONES = [
@@ -492,28 +494,16 @@ export function InvoiceFormScreen({ transUID = 0 }: { transUID?: number }) {
 
   return (
     <View style={st.root}>
+      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
-      <SafeAreaView edges={['top']} style={{ flex: 1 }}>
-        {/* header */}
-        <View style={st.headerWrap}>
-          <View style={st.head}>
-            <Pressable
-              onPress={() => (router.canGoBack() ? router.back() : router.replace('/modules/invoices' as any))}
-              style={st.backBtn}
-              hitSlop={6}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-            >
-              <Ionicons name="chevron-back" size={20} color={app.ink} />
-            </Pressable>
-            <T style={st.title}>{isEdit ? 'Edit Invoice' : 'New Invoice'}</T>
-            {!!numberLabel && (
-              <View style={st.numChip}>
-                <T style={st.numTxt} numberOfLines={1}>{numberLabel}</T>
-              </View>
-            )}
-          </View>
-        </View>
+
+      <ModuleHeader
+        title={isEdit ? 'Edit Invoice' : 'New Invoice'}
+        subtitle={numberLabel || (isEdit ? 'Update invoice details' : 'Create a new sales invoice')}
+        backFallback="/modules/invoices"
+      />
+
+      <View style={{ flex: 1 }}>
 
         {loading ? (
           <View style={st.center}>
@@ -938,7 +928,7 @@ export function InvoiceFormScreen({ transUID = 0 }: { transUID?: number }) {
             </View>
           </KeyboardAvoidingView>
         )}
-      </SafeAreaView>
+      </View>
 
       {/* sheets */}
       {!!session && (
@@ -1171,20 +1161,44 @@ function ItemEditSheet({ visible, item, withoutGst, interState, slabs, onPatch, 
 
 const st = StyleSheet.create({
   root: { flex: 1, backgroundColor: app.canvas },
-  headerWrap: { paddingHorizontal: 16, backgroundColor: app.canvas, zIndex: 2, paddingBottom: 4 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 11, height: 44, marginTop: 8 },
+  heroHeader: {
+    borderBottomLeftRadius: 26,
+    borderBottomRightRadius: 26,
+    paddingHorizontal: 16,
+    paddingBottom: 18,
+    overflow: 'hidden',
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(200, 169, 107, 0.30)',
+    shadowColor: '#0E2019',
+    shadowOpacity: 0.18,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+  },
+  heroGlow: {
+    position: 'absolute',
+    top: -40,
+    right: -30,
+    width: 160,
+    height: 160,
+    borderRadius: 80,
+    backgroundColor: 'rgba(52, 211, 153, 0.14)',
+  },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 10 },
   backBtn: {
-    width: 40, height: 40, borderRadius: 20, backgroundColor: app.surface,
-    borderWidth: 1, borderColor: app.hair, alignItems: 'center', justifyContent: 'center',
-    shadowColor: '#2A1F1A', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 2,
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.16)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  title: { fontFamily: font.serif, fontSize: 28, letterSpacing: -0.4, lineHeight: 32, color: app.ink, flexShrink: 1 },
-  numChip: {
-    marginLeft: 'auto', backgroundColor: app.surface, borderWidth: 1, borderColor: app.hair,
-    borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5,
-    shadowColor: '#2A1F1A', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 2,
-  },
-  numTxt: { fontSize: 11, fontFamily: font.bold, color: app.ink2, letterSpacing: 0.3 },
+  title: { fontFamily: font.serif, fontSize: 28, letterSpacing: -0.4, lineHeight: 32, color: '#FFFFFF', flexShrink: 1 },
+  titleMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  titleMetaDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#34D399' },
+  titleMeta: { fontFamily: font.med, fontSize: 11.5, color: '#C8A96B', letterSpacing: 0.2 },
 
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28, gap: 8 },
   centerTxt: { fontSize: 12.5, fontFamily: font.med, color: app.ink3 },

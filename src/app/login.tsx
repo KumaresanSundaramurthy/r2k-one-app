@@ -1,37 +1,59 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Animated, Easing, Image, KeyboardAvoidingView, Platform,
   Pressable, ScrollView, StyleSheet, TextInput, View,
 } from 'react-native';
-import { T } from '@/lib/T';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   ApiError, blockedNextStepMessage, getLoginConfig, identify, loginWithPassword,
   sendOtp, verifyOtp, type IdentifiedUser,
 } from '@/lib/api';
-import { app } from '@/lib/appTheme';
+import { font, greeting } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
+import { T } from '@/lib/T';
 
 type Step = 'user' | 'verify';
 type Method = 'otp' | 'password';
 
-const DOTS = require('../../assets/images/dots.png');
+/* Quiet-luxury palette scoped to Login until the rest of the app is migrated. */
+const lux = {
+  heroTop: '#132C22',
+  heroMid: '#0E2019',
+  heroBot: '#091510',
+  heroBorder: 'rgba(200, 169, 107, 0.22)',
+  heroHairline: 'rgba(255, 255, 255, 0.08)',
+  onlineBg: 'rgba(255, 255, 255, 0.06)',
+  onlineBorder: 'rgba(255, 255, 255, 0.14)',
+  onlineDot: '#34D399',
+  gold: '#C8A96B',
+  emerald: '#0F5132',
+  emeraldPressed: '#0B3E26',
+  emeraldTint: '#E6F0EB',
+  ivory: '#FAF9F6',
+  white: '#FFFFFF',
+  surfaceSoft: '#F3F1EC',
+  ink: '#111D17',
+  inkSoft: '#43524A',
+  inkMuted: '#6E7B74',
+  inkFaint: '#96A09B',
+  line: '#E7E3D8',
+  lineStrong: '#D6D0C2',
+  red: '#BE123C',
+  redTint: '#FDF0F3',
+  green: '#0F7647',
+};
 
 /**
- * R2K sign-in — the app's own editorial style: warm paper, dot texture,
- * serif display heading with coral brush, floating sheet, spring feedback.
- * Flow mirrors CI3: identify -> (OTP | password) -> session.
- * Fonts are loaded at the root layout; this screen assumes them.
+ * R2K ERP sign-in — quiet-luxury mobile identity for shop owners.
+ * Flow mirrors the web ERP: identify -> (Email OTP | Password) -> session.
  */
 export default function Login() {
-  return <LoginInner />;
-}
-
-function LoginInner() {
   const { establish } = useAuth();
 
   const [step, setStep] = useState<Step>('user');
@@ -52,22 +74,26 @@ function LoginInner() {
   const [error, setError] = useState('');
   const [step2Error, setStep2Error] = useState('');
 
-  const rise = useRef(new Animated.Value(0)).current;
-  const fade = useRef(new Animated.Value(1)).current;
-  const progress = useRef(new Animated.Value(0.28)).current;
+  const heroFade = useRef(new Animated.Value(0)).current;
+  const sheetRise = useRef(new Animated.Value(28)).current;
+  const sheetFade = useRef(new Animated.Value(0)).current;
+  const stepFade = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    Animated.stagger(90, [
-      Animated.timing(rise, { toValue: 1, duration: 420, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+    Animated.parallel([
+      Animated.timing(heroFade, { toValue: 1, duration: 480, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(sheetFade, { toValue: 1, duration: 440, delay: 90, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(sheetRise, { toValue: 0, duration: 480, delay: 90, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start();
-    Animated.timing(progress, { toValue: 0.28, duration: 1, useNativeDriver: false }).start();
-  }, [rise, progress]);
+  }, [heroFade, sheetFade, sheetRise]);
 
   useEffect(() => {
-    getLoginConfig().then(c => {
-      setTwoStepOrg(c.twoStepLogin);
-      setOrgLogo(c.orgLogo);
-    }).catch(() => { /* password path works without config */ });
+    getLoginConfig()
+      .then(c => {
+        setTwoStepOrg(c.twoStepLogin);
+        setOrgLogo(c.orgLogo);
+      })
+      .catch(() => { /* password path works without config */ });
   }, []);
 
   useEffect(() => {
@@ -76,12 +102,11 @@ function LoginInner() {
     return () => clearTimeout(t);
   }, [cooldown]);
 
-  const swap = (fn: () => void) => {
+  const swapStep = (fn: () => void) => {
     Animated.sequence([
-      Animated.timing(fade, { toValue: 0.15, duration: 110, easing: Easing.in(Easing.quad), useNativeDriver: true }),
-      Animated.timing(fade, { toValue: 1, duration: 280, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
+      Animated.timing(stepFade, { toValue: 0, duration: 120, easing: Easing.in(Easing.quad), useNativeDriver: true }),
+      Animated.timing(stepFade, { toValue: 1, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true }),
     ]).start();
-    Animated.timing(progress, { toValue: 1, duration: 420, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
     fn();
   };
 
@@ -91,7 +116,9 @@ function LoginInner() {
   };
 
   const finish = async (r: { token?: string; nextStep?: string; message?: string }) => {
-    if (!r.token) throw new ApiError(blockedNextStepMessage(r.nextStep) ?? r.message ?? 'Login did not produce a session.');
+    if (!r.token) {
+      throw new ApiError(blockedNextStepMessage(r.nextStep) ?? r.message ?? 'Login did not produce a session.');
+    }
     await establish(r.token);
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     router.replace('/(tabs)');
@@ -99,13 +126,21 @@ function LoginInner() {
 
   const onContinue = async () => {
     const id = identifier.trim();
-    if (!id) { fail(setError, 'Enter your username or email.'); return; }
-    setBusy('identify'); setError('');
+    if (!id) {
+      fail(setError, 'Enter your username or email.');
+      return;
+    }
+    setBusy('identify');
+    setError('');
     try {
       const found = await identify(id);
-      setUser(found); setPassword(''); setOtp(''); setOtpSent(false); setStep2Error('');
+      setUser(found);
+      setPassword('');
+      setOtp('');
+      setOtpSent(false);
+      setStep2Error('');
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      swap(() => setStep('verify'));
+      swapStep(() => setStep('verify'));
     } catch (e) {
       fail(setError, e instanceof ApiError ? e.message : 'Could not verify the username.');
     } finally {
@@ -114,14 +149,22 @@ function LoginInner() {
   };
 
   const notYou = () => {
-    setUser(null); setPassword(''); setOtp(''); setOtpSent(false); setError(''); setStep2Error('');
-    Animated.timing(progress, { toValue: 0.28, duration: 320, useNativeDriver: false }).start();
-    swap(() => setStep('user'));
+    setUser(null);
+    setPassword('');
+    setOtp('');
+    setOtpSent(false);
+    setError('');
+    setStep2Error('');
+    swapStep(() => setStep('user'));
   };
 
   const onPassword = async () => {
-    if (!user || !password) { fail(setStep2Error, 'Enter your password.'); return; }
-    setBusy('password'); setStep2Error('');
+    if (!user || !password) {
+      fail(setStep2Error, 'Enter your password.');
+      return;
+    }
+    setBusy('password');
+    setStep2Error('');
     try {
       await finish(await loginWithPassword(user.loginToken, password));
     } catch (e) {
@@ -133,7 +176,8 @@ function LoginInner() {
 
   const onSendOtp = async () => {
     if (!user) return;
-    setBusy('sendOtp'); setStep2Error('');
+    setBusy('sendOtp');
+    setStep2Error('');
     try {
       const r = await sendOtp(user.loginToken);
       setOtpSent(true);
@@ -147,8 +191,12 @@ function LoginInner() {
   };
 
   const onVerifyOtp = async () => {
-    if (!user || !/^\d{6}$/.test(otp)) { fail(setStep2Error, 'Enter the 6-digit OTP.'); return; }
-    setBusy('verifyOtp'); setStep2Error('');
+    if (!user || !/^\d{6}$/.test(otp)) {
+      fail(setStep2Error, 'Enter the 6-digit OTP.');
+      return;
+    }
+    setBusy('verifyOtp');
+    setStep2Error('');
     try {
       await finish(await verifyOtp(user.loginToken, otp));
     } catch (e) {
@@ -158,154 +206,293 @@ function LoginInner() {
     }
   };
 
-  const riseStyle = {
-    opacity: rise,
-    transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [26, 0] }) }],
-  };
+  const firstName = user?.displayName ? user.displayName.split(' ')[0] : '';
 
   return (
-    <View style={st.page}>
-      <Image source={DOTS} style={st.dots} resizeMode="repeat" accessibilityLabel="Background pattern" />
+    <View style={st.root}>
+      <StatusBar style="light" />
+      <LinearGradient
+        colors={[lux.heroTop, lux.heroMid, lux.heroBot]}
+        locations={[0, 0.45, 1]}
+        style={StyleSheet.absoluteFill}
+      />
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={st.kav}>
-        <ScrollView contentContainerStyle={st.scroller} keyboardShouldPersistTaps="handled" bounces={false}>
-          <SafeAreaView style={{ flex: 1 }}>
+      {/* Subtle ambient glow accents for depth without visual noise */}
+      <View style={st.glowTopRight} pointerEvents="none" />
+      <View style={st.glowLeft} pointerEvents="none" />
 
-            {/* brand line */}
-            <Animated.View style={[st.brandRow, riseStyle]}>
-              {orgLogo
-                ? <Image source={{ uri: orgLogo }} style={st.brandLogo} accessibilityLabel="R2K logo" />
-                : <View style={st.brandMark}><T style={st.brandMarkTxt}>R2K</T></View>}
-              <T style={st.brandName}>Warehouse</T>
-            </Animated.View>
-
-            {/* editorial heading */}
-            <Animated.View style={[st.head, riseStyle]}>
-              <T style={st.title}>{step === 'user' ? 'Sign in.' : step === 'verify' && twoStepOrg ? 'Verify.' : 'Welcome back.'}</T>
-              <View style={st.brushTrack}>
-                <Animated.View style={[st.brush, { width: progress.interpolate({ inputRange: [0, 1], outputRange: ['18%', '100%'] }) }]} />
-              </View>
-              <T style={st.subtitle}>
-                {step === 'user'
-                  ? 'Your stock, your counters — wherever you are.'
-                  : user ? `Hi ${user.displayName.split(' ')[0]}, one more step to get in.` : ''}
-              </T>
-            </Animated.View>
-
-            {/* sheet */}
-            <Animated.View style={[st.sheet, riseStyle, { opacity: Animated.multiply(rise, fade) }]}>
-
-              {step === 'user' ? (
-                <>
-                  <FieldLabel text="Username (or) Email" />
-                  <Field
-                    value={identifier}
-                    onChangeText={setIdentifier}
-                    placeholder="Enter your username"
-                    trailing="person-outline"
-                    onSubmit={onContinue}
-                  />
-                  <AlertText text={error} />
-                  <BigBtn label="Continue" icon="arrow-forward" busy={busy === 'identify'} disabled={!identifier.trim()} onPress={onContinue} />
-                </>
-              ) : user && (
-                <>
-                  {/* confirmed user chip */}
-                  <View style={st.userChip}>
-                    <View style={st.userAvatar}>
-                      {user.imageUrl
-                        ? <Image source={{ uri: user.imageUrl }} style={st.userAvatarImg} accessibilityLabel={`${user.displayName} photo`} />
-                        : <T style={st.userLetter}>{user.avatarLetter}</T>}
-                    </View>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <T style={st.userName} numberOfLines={1}>{user.displayName}</T>
-                      <T style={st.userHandle}>@{user.username}</T>
-                    </View>
-                    <Pressable onPress={notYou} hitSlop={10} accessibilityRole="button" accessibilityLabel="Change user">
-                      <T style={st.notYou}>Not you?</T>
-                    </Pressable>
-                  </View>
-
-                  {twoStepOrg && (
-                    <View style={st.tabs}>
-                      <Tab label="Email OTP" icon="mail-outline" on={method === 'otp'} onPress={() => { setMethod('otp'); setStep2Error(''); }} />
-                      <Tab label="Password" icon="lock-closed-outline" on={method === 'password'} onPress={() => { setMethod('password'); setStep2Error(''); }} />
-                    </View>
-                  )}
-
-                  {(!twoStepOrg || method === 'password') ? (
-                    <>
-                      <FieldLabel text="Password" />
-                      <Field
-                        value={password}
-                        onChangeText={setPassword}
-                        placeholder="Enter your password"
-                        secure={!showPw}
-                        trailing={showPw ? 'eye-outline' : 'eye-off-outline'}
-                        onTrailing={() => setShowPw(v => !v)}
-                        trailingLabel={showPw ? 'Hide password' : 'Show password'}
-                        onSubmit={onPassword}
-                      />
-                      <AlertText text={step2Error} />
-                      <BigBtn label="Sign in" icon="log-in-outline" busy={busy === 'password'} disabled={!password} onPress={onPassword} />
-                    </>
-                  ) : !otpSent ? (
-                    <>
-                      <T style={st.otpDesc}>We&apos;ll text a 6-digit code to your registered email. It stays valid for 5 minutes.</T>
-                      <AlertText text={step2Error} />
-                      <BigBtn label="Send OTP" icon="paper-plane-outline" busy={busy === 'sendOtp'} onPress={onSendOtp} />
-                    </>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={st.flex}
+      >
+        <ScrollView
+          contentContainerStyle={st.scrollContent}
+          keyboardShouldPersistTaps="always"
+          bounces={false}
+          showsVerticalScrollIndicator={false}
+        >
+          {/* Editorial deep-emerald hero */}
+          <SafeAreaView edges={['top']} style={st.heroSafe}>
+            <Animated.View style={[st.hero, { opacity: heroFade }]}>
+              <View style={st.brandRow}>
+                <View style={st.brandLeft}>
+                  {orgLogo ? (
+                    <Image
+                      source={{ uri: orgLogo }}
+                      style={st.brandLogo}
+                      accessibilityLabel="R2K ERP logo"
+                    />
                   ) : (
-                    <>
-                      <T style={st.otpDescSent}>Code sent! Check your inbox.</T>
-                      <FieldLabel text="Enter OTP" />
-                      <OtpRow value={otp} onChange={setOtp} onSubmit={onVerifyOtp} />
-                      <View style={st.resendRow}>
-                        <T style={st.countdown}>{cooldown > 0 ? `Resend in ${cooldown}s` : ''}</T>
-                        <Pressable onPress={cooldown === 0 ? onSendOtp : undefined} disabled={cooldown > 0 || busy === 'sendOtp'} hitSlop={8} accessibilityRole="button">
-                          <T style={[st.resend, (cooldown > 0 || busy === 'sendOtp') && st.resendOff]}>Resend OTP</T>
-                        </Pressable>
-                      </View>
-                      <AlertText text={step2Error} />
-                      <BigBtn label="Verify & enter" icon="shield-checkmark-outline" busy={busy === 'verifyOtp'} disabled={otp.length !== 6} onPress={onVerifyOtp} />
-                    </>
+                    <View style={st.monogram}>
+                      <T style={st.monogramTxt}>R</T>
+                    </View>
                   )}
-                </>
-              )}
-            </Animated.View>
+                  <T style={st.brandName}>R2K ERP</T>
+                </View>
 
-            <View style={st.trust}>
-              <Ionicons name="lock-closed" size={12} color={app.ink4} />
-              <T style={st.trustTxt}>Secured by R2K encrypted sessions</T>
-            </View>
+                <View style={st.statusPill}>
+                  <View style={st.statusDot} />
+                  <T style={st.statusTxt}>Online</T>
+                </View>
+              </View>
+
+              <View style={st.heroDivider} />
+
+              <View style={st.heroCopy}>
+                <T style={st.greeting}>{greeting()}</T>
+                <T style={st.headline}>
+                  {step === 'verify' && twoStepOrg ? 'Verify access.' : 'Welcome back.'}
+                </T>
+                <T style={st.subtitle}>
+                  {step === 'user'
+                    ? 'Manage billing, stock, and cashflow in one place.'
+                    : firstName
+                      ? `Hi ${firstName}, complete this step to open your workspace.`
+                      : 'Complete this step to open your workspace.'}
+                </T>
+              </View>
+            </Animated.View>
           </SafeAreaView>
+
+          {/* Curved warm-ivory sign-in sheet */}
+          <Animated.View
+            style={[
+              st.sheet,
+              { opacity: sheetFade, transform: [{ translateY: sheetRise }] },
+            ]}
+          >
+            <SafeAreaView edges={['bottom']} style={st.sheetInner}>
+              <Animated.View style={[st.sheetBody, { opacity: stepFade }]}>
+                <T style={st.sheetTitle}>{step === 'user' ? 'Sign in' : 'Verify identity'}</T>
+                <T style={st.sheetSub}>
+                  {step === 'user'
+                    ? 'Enter your account to continue'
+                    : twoStepOrg
+                      ? 'Choose email OTP or your password'
+                      : 'Enter your password to open R2K ERP'}
+                </T>
+
+                {step === 'user' ? (
+                  <>
+                    <FieldLabel text="USERNAME OR EMAIL" />
+                    <LuxField
+                      value={identifier}
+                      onChangeText={t => {
+                        setIdentifier(t);
+                        if (error) setError('');
+                      }}
+                      placeholder="owner@rishikaenterprises.in"
+                      leading="person-outline"
+                      keyboardType="email-address"
+                      onSubmit={onContinue}
+                    />
+                    <AlertBanner text={error} />
+                    <PrimaryBtn
+                      label="Continue"
+                      icon="arrow-forward"
+                      busy={busy === 'identify'}
+                      disabled={!identifier.trim()}
+                      onPress={onContinue}
+                    />
+                  </>
+                ) : user && (
+                  <>
+                    <View style={st.userChip}>
+                      <View style={st.userAvatar}>
+                        {user.imageUrl ? (
+                          <Image
+                            source={{ uri: user.imageUrl }}
+                            style={st.userAvatarImg}
+                            accessibilityLabel={`${user.displayName} photo`}
+                          />
+                        ) : (
+                          <T style={st.userLetter}>{user.avatarLetter}</T>
+                        )}
+                      </View>
+                      <View style={st.userMeta}>
+                        <T style={st.userName} numberOfLines={1}>{user.displayName}</T>
+                        <T style={st.userHandle} numberOfLines={1}>@{user.username}</T>
+                      </View>
+                      <Pressable
+                        onPress={notYou}
+                        hitSlop={10}
+                        accessibilityRole="button"
+                        accessibilityLabel="Change user"
+                      >
+                        <T style={st.notYou}>Change</T>
+                      </Pressable>
+                    </View>
+
+                    {twoStepOrg && (
+                      <View style={st.segWrap}>
+                        <SegTab
+                          label="Email OTP"
+                          icon="mail-outline"
+                          active={method === 'otp'}
+                          onPress={() => {
+                            setMethod('otp');
+                            setStep2Error('');
+                          }}
+                        />
+                        <SegTab
+                          label="Password"
+                          icon="lock-closed-outline"
+                          active={method === 'password'}
+                          onPress={() => {
+                            setMethod('password');
+                            setStep2Error('');
+                          }}
+                        />
+                      </View>
+                    )}
+
+                    {(!twoStepOrg || method === 'password') ? (
+                      <>
+                        <FieldLabel text="PASSWORD" />
+                        <LuxField
+                          value={password}
+                          onChangeText={t => {
+                            setPassword(t);
+                            if (step2Error) setStep2Error('');
+                          }}
+                          placeholder="Enter your password"
+                          leading="lock-closed-outline"
+                          secure={!showPw}
+                          trailing={showPw ? 'eye-outline' : 'eye-off-outline'}
+                          onTrailing={() => setShowPw(v => !v)}
+                          trailingLabel={showPw ? 'Hide password' : 'Show password'}
+                          onSubmit={onPassword}
+                        />
+                        <AlertBanner text={step2Error} />
+                        <PrimaryBtn
+                          label="Sign in"
+                          icon="arrow-forward"
+                          busy={busy === 'password'}
+                          disabled={!password}
+                          onPress={onPassword}
+                        />
+                      </>
+                    ) : !otpSent ? (
+                      <>
+                        <T style={st.otpDesc}>
+                          We&apos;ll send a 6-digit verification code to your registered email. It remains valid for 5 minutes.
+                        </T>
+                        <AlertBanner text={step2Error} />
+                        <PrimaryBtn
+                          label="Send verification code"
+                          icon="paper-plane-outline"
+                          busy={busy === 'sendOtp'}
+                          onPress={onSendOtp}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        <View style={st.otpSentBanner}>
+                          <Ionicons name="checkmark-circle" size={16} color={lux.green} />
+                          <T style={st.otpSentTxt}>Code sent — check your inbox.</T>
+                        </View>
+                        <FieldLabel text="6-DIGIT OTP CODE" />
+                        <OtpRow value={otp} onChange={setOtp} onSubmit={onVerifyOtp} />
+                        <View style={st.resendRow}>
+                          <T style={st.countdown}>
+                            {cooldown > 0 ? `Resend available in ${cooldown}s` : 'Didn’t receive it?'}
+                          </T>
+                          <Pressable
+                            onPress={cooldown === 0 ? onSendOtp : undefined}
+                            disabled={cooldown > 0 || busy === 'sendOtp'}
+                            hitSlop={8}
+                            accessibilityRole="button"
+                          >
+                            <T style={[st.resend, (cooldown > 0 || busy === 'sendOtp') && st.resendOff]}>
+                              Resend code
+                            </T>
+                          </Pressable>
+                        </View>
+                        <AlertBanner text={step2Error} />
+                        <PrimaryBtn
+                          label="Verify & enter"
+                          icon="shield-checkmark-outline"
+                          busy={busy === 'verifyOtp'}
+                          disabled={otp.length !== 6}
+                          onPress={onVerifyOtp}
+                        />
+                      </>
+                    )}
+                  </>
+                )}
+              </Animated.View>
+
+              <View style={st.footer}>
+                <Ionicons name="shield-checkmark-outline" size={13} color={lux.inkFaint} />
+                <T style={st.footerTxt}>Rishika 2K Enterprises · Private Workspace</T>
+              </View>
+            </SafeAreaView>
+          </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
     </View>
   );
 }
 
-/* ── pieces ── */
+/* ── UI Sub-components ── */
 
 function FieldLabel({ text }: { text: string }) {
   return <T style={st.label}>{text}</T>;
 }
 
-function Field(p: {
-  value: string; onChangeText: (t: string) => void; placeholder: string;
-  secure?: boolean; trailing: string; onTrailing?: () => void; trailingLabel?: string;
+function LuxField(p: {
+  value: string;
+  onChangeText: (t: string) => void;
+  placeholder: string;
+  leading: string;
+  secure?: boolean;
+  trailing?: string;
+  onTrailing?: () => void;
+  trailingLabel?: string;
+  keyboardType?: 'default' | 'email-address';
   onSubmit?: () => void;
 }) {
   const [focus, setFocus] = useState(false);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   return (
-    <View style={[st.field, focus && st.fieldOn]}>
+    <Pressable
+      onPress={() => inputRef.current?.focus()}
+      style={[st.field, focus && st.fieldFocus]}
+    >
+      <Ionicons
+        name={p.leading as never}
+        size={18}
+        color={focus ? lux.emerald : lux.inkFaint}
+      />
       <TextInput
+        ref={inputRef}
         style={st.input}
         value={p.value}
         onChangeText={p.onChangeText}
         placeholder={p.placeholder}
-        placeholderTextColor={app.ink4}
+        placeholderTextColor={lux.inkFaint}
         secureTextEntry={p.secure}
+        keyboardType={p.keyboardType ?? 'default'}
         autoCapitalize="none"
         autoCorrect={false}
         returnKeyType="go"
@@ -314,19 +501,33 @@ function Field(p: {
         onSubmitEditing={p.onSubmit}
         accessibilityLabel={p.placeholder}
       />
-      {p.onTrailing ? (
-        <Pressable onPress={p.onTrailing} hitSlop={10} accessibilityRole="button" accessibilityLabel={p.trailingLabel}>
-          <Ionicons name={p.trailing as never} size={20} color={focus ? app.coral : app.ink4} />
+      {p.trailing && p.onTrailing && (
+        <Pressable
+          onPress={p.onTrailing}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={p.trailingLabel}
+        >
+          <Ionicons
+            name={p.trailing as never}
+            size={19}
+            color={focus ? lux.emerald : lux.inkFaint}
+          />
         </Pressable>
-      ) : (
-        <Ionicons name={p.trailing as never} size={20} color={focus ? app.coral : app.ink4} />
       )}
-    </View>
+    </Pressable>
   );
 }
 
-/** 6-cell OTP driven by one hidden field. */
-function OtpRow({ value, onChange, onSubmit }: { value: string; onChange: (v: string) => void; onSubmit: () => void }) {
+function OtpRow({
+  value,
+  onChange,
+  onSubmit,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit: () => void;
+}) {
   const ref = useRef<React.ComponentRef<typeof TextInput>>(null);
   return (
     <Pressable onPress={() => ref.current?.focus()} style={st.otpWrap} accessibilityRole="none">
@@ -334,8 +535,13 @@ function OtpRow({ value, onChange, onSubmit }: { value: string; onChange: (v: st
         const filled = i < value.length;
         const active = i === value.length;
         return (
-          <View key={i} style={[st.otpCell, filled && st.otpFilled, active && st.otpActive]}>
-            <T style={[st.otpDigit, filled && { color: app.ink }]}>{filled ? value[i] : ''}</T>
+          <View
+            key={i}
+            style={[st.otpCell, filled && st.otpFilled, active && st.otpActive]}
+          >
+            <T style={[st.otpDigit, filled && st.otpDigitFilled]}>
+              {filled ? value[i] : ''}
+            </T>
           </View>
         );
       })}
@@ -353,42 +559,79 @@ function OtpRow({ value, onChange, onSubmit }: { value: string; onChange: (v: st
   );
 }
 
-function Tab({ label, icon, on, onPress }: { label: string; icon: string; on: boolean; onPress: () => void }) {
+function SegTab({
+  label,
+  icon,
+  active,
+  onPress,
+}: {
+  label: string;
+  icon: string;
+  active: boolean;
+  onPress: () => void;
+}) {
   return (
-    <Pressable onPress={onPress} style={[st.tab, on && st.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
-      <Ionicons name={icon as never} size={15} color={on ? app.ink : app.ink4} />
-      <T style={[st.tabTxt, on && st.tabTxtOn]}>{label}</T>
+    <Pressable
+      onPress={onPress}
+      style={[st.segTab, active && st.segTabActive]}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: active }}
+    >
+      <Ionicons
+        name={icon as never}
+        size={15}
+        color={active ? lux.emerald : lux.inkMuted}
+      />
+      <T style={[st.segTxt, active && st.segTxtActive]}>{label}</T>
     </Pressable>
   );
 }
 
-function AlertText({ text }: { text: string }) {
+function AlertBanner({ text }: { text: string }) {
   if (!text) return null;
   return (
     <View style={st.alert} accessibilityRole="alert">
-      <Ionicons name="alert-circle" size={16} color={app.red} />
+      <Ionicons name="alert-circle" size={16} color={lux.red} />
       <T style={st.alertTxt}>{text}</T>
     </View>
   );
 }
 
-function BigBtn({ label, icon, busy, disabled, onPress }: { label: string; icon: string; busy: boolean; disabled?: boolean; onPress: () => void }) {
+function PrimaryBtn({
+  label,
+  icon,
+  busy,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  icon: string;
+  busy: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
   const scale = useRef(new Animated.Value(1)).current;
-  const pop = (to: number) => Animated.spring(scale, { toValue: to, friction: 7, tension: 100, useNativeDriver: true }).start();
+  const pop = (to: number) =>
+    Animated.spring(scale, { toValue: to, friction: 8, tension: 110, useNativeDriver: true }).start();
+
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => pop(0.97)}
+      onPressIn={() => pop(0.98)}
       onPressOut={() => pop(1)}
       disabled={busy || disabled}
       accessibilityRole="button"
       accessibilityState={{ disabled: !!disabled || busy, busy }}
     >
-      <Animated.View style={[st.big, disabled && !busy && st.bigOff, { transform: [{ scale }] }]}>
-        {busy ? <ActivityIndicator color="#fff" /> : (
-          <View style={st.bigRow}>
-            <T style={st.bigTxt}>{label}</T>
-            <Ionicons name={icon as never} size={19} color="#fff" />
+      <Animated.View
+        style={[st.cta, disabled && !busy && st.ctaDisabled, { transform: [{ scale }] }]}
+      >
+        {busy ? (
+          <ActivityIndicator color="#FFFFFF" />
+        ) : (
+          <View style={st.ctaInner}>
+            <T style={st.ctaTxt}>{label}</T>
+            <Ionicons name={icon as never} size={18} color="#FFFFFF" style={st.ctaIcon} />
           </View>
         )}
       </Animated.View>
@@ -397,82 +640,348 @@ function BigBtn({ label, icon, busy, disabled, onPress }: { label: string; icon:
 }
 
 const st = StyleSheet.create({
-  page: { flex: 1, backgroundColor: app.canvas },
-  dots: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0.5 },
-  kav: { flex: 1 },
-  scroller: { flexGrow: 1, justifyContent: 'center', paddingHorizontal: app.sp5, paddingVertical: app.sp6 },
+  flex: { flex: 1 },
+  root: { flex: 1, backgroundColor: lux.heroMid },
+  scrollContent: { flexGrow: 1, justifyContent: 'space-between' },
 
-  brandRow: { flexDirection: 'row', alignItems: 'center', gap: app.sp2, marginBottom: app.sp6 },
-  brandMark: { width: 40, height: 40, borderRadius: 12, backgroundColor: app.coral, alignItems: 'center', justifyContent: 'center', ...app.card },
-  brandMarkTxt: { color: '#fff', fontSize: 12, fontFamily: app.bold, letterSpacing: 0.5 },
-  brandLogo: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#fff', borderWidth: 1, borderColor: app.hair },
-  brandName: { fontSize: 15, color: app.ink2, fontFamily: app.bold, letterSpacing: 0.6 },
+  glowTopRight: {
+    position: 'absolute',
+    top: -60,
+    right: -40,
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    backgroundColor: 'rgba(16, 130, 82, 0.16)',
+  },
+  glowLeft: {
+    position: 'absolute',
+    top: 160,
+    left: -90,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: 'rgba(200, 169, 107, 0.06)',
+  },
 
-  head: { marginBottom: app.sp6 },
-  title: { fontSize: 40, fontFamily: app.serif, color: app.ink, letterSpacing: -1, lineHeight: 44 },
-  brushTrack: { height: 10, marginTop: -2, marginBottom: app.sp2 },
-  brush: { height: 6, borderRadius: 3, backgroundColor: app.coral, opacity: 0.85 },
-  subtitle: { fontSize: 14.5, color: app.ink3, fontFamily: app.med, lineHeight: 21 },
+  heroSafe: { paddingHorizontal: 24 },
+  hero: { paddingTop: 14, paddingBottom: 34 },
+
+  brandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  brandLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  monogram: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: lux.emerald,
+    borderWidth: 1,
+    borderColor: lux.gold,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  monogramTxt: {
+    fontFamily: font.serif,
+    fontSize: 22,
+    color: '#FFFFFF',
+    letterSpacing: -0.2,
+  },
+  brandLogo: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: lux.heroBorder,
+  },
+  brandName: {
+    fontFamily: font.bold,
+    fontSize: 17,
+    color: '#FFFFFF',
+    letterSpacing: 0.4,
+  },
+
+  statusPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: lux.onlineBg,
+    borderWidth: 1,
+    borderColor: lux.onlineBorder,
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: lux.onlineDot,
+  },
+  statusTxt: {
+    fontFamily: font.med,
+    fontSize: 11.5,
+    color: 'rgba(255, 255, 255, 0.85)',
+  },
+
+  heroDivider: {
+    height: 1,
+    backgroundColor: lux.heroHairline,
+    marginTop: 22,
+    marginBottom: 36,
+  },
+
+  heroCopy: { paddingRight: 16 },
+  greeting: {
+    fontFamily: font.med,
+    fontSize: 13.5,
+    color: lux.gold,
+    letterSpacing: 0.3,
+    marginBottom: 8,
+  },
+  headline: {
+    fontFamily: font.serif,
+    fontSize: 42,
+    lineHeight: 46,
+    letterSpacing: -0.8,
+    color: '#FFFFFF',
+    marginBottom: 12,
+  },
+  subtitle: {
+    fontFamily: font.reg,
+    fontSize: 14.5,
+    lineHeight: 22,
+    color: 'rgba(255, 255, 255, 0.72)',
+  },
 
   sheet: {
-    backgroundColor: app.surface, borderRadius: app.rXl, borderWidth: 1, borderColor: app.hair,
-    padding: app.sp5, paddingBottom: app.sp6, ...app.float,
+    flexGrow: 1,
+    backgroundColor: lux.ivory,
+    borderTopLeftRadius: 32,
+    borderTopRightRadius: 32,
+    shadowColor: '#000000',
+    shadowOpacity: 0.22,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: -8 },
+    elevation: 16,
+  },
+  sheetInner: {
+    flexGrow: 1,
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+    paddingTop: 32,
+    paddingBottom: 20,
+  },
+  sheetBody: { paddingBottom: 24 },
+  sheetTitle: {
+    fontFamily: font.bold,
+    fontSize: 25,
+    letterSpacing: -0.4,
+    color: lux.ink,
+    marginBottom: 4,
+  },
+  sheetSub: {
+    fontFamily: font.reg,
+    fontSize: 14,
+    color: lux.inkMuted,
+    marginBottom: 28,
   },
 
-  label: { fontSize: 12.5, color: app.ink2, fontFamily: app.semi, marginBottom: 7, letterSpacing: 0.2 },
-  field: {
-    flexDirection: 'row', alignItems: 'center', gap: app.sp2,
-    height: 54, borderRadius: 15, paddingHorizontal: app.sp4,
-    borderWidth: 1.5, borderColor: app.hair, backgroundColor: app.surfaceSunken,
+  label: {
+    fontFamily: font.semi,
+    fontSize: 11,
+    letterSpacing: 0.9,
+    color: lux.inkSoft,
+    marginBottom: 8,
   },
-  fieldOn: { borderColor: app.coral, backgroundColor: '#fff' },
-  input: { flex: 1, fontSize: 15.5, color: app.ink, fontFamily: app.semi },
+  field: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    height: 54,
+    borderRadius: 14,
+    paddingHorizontal: 15,
+    backgroundColor: lux.white,
+    borderWidth: 1,
+    borderColor: lux.lineStrong,
+  },
+  fieldFocus: {
+    borderColor: lux.emerald,
+    borderWidth: 1.5,
+    shadowColor: lux.emerald,
+    shadowOpacity: 0.1,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  input: {
+    flex: 1,
+    height: '100%',
+    fontFamily: font.med,
+    fontSize: 15,
+    color: lux.ink,
+    paddingVertical: 0,
+    textAlignVertical: 'center',
+  },
 
   userChip: {
-    flexDirection: 'row', alignItems: 'center', gap: app.sp3,
-    backgroundColor: app.surfaceSunken, borderRadius: 16, borderWidth: 1, borderColor: app.hair,
-    padding: app.sp3, marginBottom: app.sp4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: lux.white,
+    borderWidth: 1,
+    borderColor: lux.line,
+    marginBottom: 20,
   },
-  userAvatar: { width: 42, height: 42, borderRadius: 21, backgroundColor: app.coralTint, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  userAvatarImg: { width: 42, height: 42 },
-  userLetter: { fontSize: 18, color: app.coralDeep, fontFamily: app.bold },
-  userName: { fontSize: 14.5, color: app.ink, fontFamily: app.bold },
-  userHandle: { fontSize: 12, color: app.ink3, fontFamily: app.med, marginTop: 1 },
-  notYou: { fontSize: 12.5, color: app.coral, fontFamily: app.bold },
+  userAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: lux.emeraldTint,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  userAvatarImg: { width: 40, height: 40 },
+  userLetter: { fontFamily: font.bold, fontSize: 16, color: lux.emerald },
+  userMeta: { flex: 1, minWidth: 0 },
+  userName: { fontFamily: font.bold, fontSize: 14.5, color: lux.ink },
+  userHandle: { fontFamily: font.reg, fontSize: 12, color: lux.inkMuted, marginTop: 1 },
+  notYou: { fontFamily: font.semi, fontSize: 12.5, color: lux.emerald },
 
-  tabs: { flexDirection: 'row', gap: 5, padding: 5, backgroundColor: app.surfaceSunken, borderRadius: 14, marginBottom: app.sp4 },
-  tab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 9, borderRadius: 10 },
-  tabOn: { backgroundColor: '#fff', ...app.card },
-  tabTxt: { fontSize: 13, color: app.ink4, fontFamily: app.bold },
-  tabTxtOn: { color: app.ink },
+  segWrap: {
+    flexDirection: 'row',
+    gap: 4,
+    padding: 4,
+    borderRadius: 12,
+    backgroundColor: lux.surfaceSoft,
+    borderWidth: 1,
+    borderColor: lux.line,
+    marginBottom: 20,
+  },
+  segTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 9,
+  },
+  segTabActive: {
+    backgroundColor: lux.white,
+    shadowColor: '#111D17',
+    shadowOpacity: 0.06,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 2,
+  },
+  segTxt: { fontFamily: font.semi, fontSize: 13, color: lux.inkMuted },
+  segTxtActive: { color: lux.ink },
 
-  otpDesc: { fontSize: 13.5, color: app.ink3, fontFamily: app.med, lineHeight: 20, marginBottom: app.sp4 },
-  otpDescSent: { fontSize: 13.5, color: app.green, fontFamily: app.bold, marginBottom: app.sp3 },
-  otpWrap: { flexDirection: 'row', gap: app.sp2, position: 'relative', marginBottom: app.sp2 },
+  otpDesc: {
+    fontFamily: font.reg,
+    fontSize: 13.5,
+    lineHeight: 20,
+    color: lux.inkMuted,
+    marginBottom: 6,
+  },
+  otpSentBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 10,
+    backgroundColor: lux.emeraldTint,
+    marginBottom: 16,
+  },
+  otpSentTxt: { fontFamily: font.semi, fontSize: 13, color: lux.green },
+
+  otpWrap: { flexDirection: 'row', gap: 8, position: 'relative', marginBottom: 4 },
   otpCell: {
-    flex: 1, aspectRatio: 0.85, borderRadius: 14, borderWidth: 1.5, borderColor: app.hair,
-    backgroundColor: app.surfaceSunken, alignItems: 'center', justifyContent: 'center',
+    flex: 1,
+    aspectRatio: 0.88,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: lux.lineStrong,
+    backgroundColor: lux.white,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  otpFilled: { borderColor: app.coral, backgroundColor: app.coralTint },
-  otpActive: { borderColor: app.coral, backgroundColor: '#fff' },
-  otpDigit: { fontSize: 24, fontFamily: app.serif, color: app.ink4 },
+  otpFilled: { borderColor: lux.emerald, backgroundColor: lux.emeraldTint },
+  otpActive: { borderColor: lux.emerald, borderWidth: 1.5 },
+  otpDigit: { fontFamily: font.serif, fontSize: 24, color: lux.inkFaint },
+  otpDigitFilled: { color: lux.ink },
   otpHidden: { position: 'absolute', width: 1, height: 1, opacity: 0 },
-  resendRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: app.sp2, marginTop: app.sp1 },
-  countdown: { fontSize: 12, color: app.ink4, fontFamily: app.semi },
-  resend: { fontSize: 13, color: app.coral, fontFamily: app.bold },
-  resendOff: { color: app.ink4 },
 
-  alert: { flexDirection: 'row', alignItems: 'flex-start', gap: app.sp2, backgroundColor: app.redTint, borderRadius: 12, padding: app.sp3, marginTop: app.sp3 },
-  alertTxt: { flex: 1, fontSize: 13, lineHeight: 18, color: app.red, fontFamily: app.semi },
-
-  big: {
-    height: 56, borderRadius: 17, backgroundColor: app.coral, alignItems: 'center', justifyContent: 'center',
-    marginTop: app.sp5, shadowColor: app.coral, shadowOpacity: 0.35, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 7,
+  resendRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+    marginBottom: 2,
   },
-  bigOff: { opacity: 0.5 },
-  bigRow: { flexDirection: 'row', alignItems: 'center', gap: app.sp2 },
-  bigTxt: { color: '#fff', fontSize: 16, fontFamily: app.bold, letterSpacing: 0.4 },
+  countdown: { fontFamily: font.reg, fontSize: 12, color: lux.inkMuted },
+  resend: { fontFamily: font.semi, fontSize: 12.5, color: lux.emerald },
+  resendOff: { color: lux.inkFaint },
 
-  trust: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: app.sp5 },
-  trustTxt: { fontSize: 11.5, color: app.ink4, fontFamily: app.med },
+  alert: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: lux.redTint,
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginTop: 14,
+  },
+  alertTxt: { flex: 1, fontFamily: font.med, fontSize: 12.5, lineHeight: 18, color: lux.red },
+
+  cta: {
+    height: 54,
+    borderRadius: 14,
+    backgroundColor: lux.emerald,
+    justifyContent: 'center',
+    marginTop: 22,
+    shadowColor: lux.emerald,
+    shadowOpacity: 0.25,
+    shadowRadius: 12,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 5,
+  },
+  ctaDisabled: { opacity: 0.45, shadowOpacity: 0 },
+  ctaInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  ctaTxt: {
+    fontFamily: font.bold,
+    fontSize: 15,
+    color: '#FFFFFF',
+    letterSpacing: 0.2,
+  },
+  ctaIcon: { position: 'absolute', right: 18 },
+
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingTop: 16,
+    borderTopWidth: 1,
+    borderTopColor: lux.line,
+  },
+  footerTxt: {
+    fontFamily: font.reg,
+    fontSize: 11.5,
+    color: lux.inkFaint,
+    letterSpacing: 0.2,
+  },
 });

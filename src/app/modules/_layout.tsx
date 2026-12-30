@@ -1,19 +1,27 @@
 import { Stack } from 'expo-router';
-import { app } from '@/lib/appTheme';
+import { StyleSheet, View } from 'react-native';
 
-/* Shared stack navigator for all module screens.
-   Each screen controls its own header title via options. */
+import { app } from '@/lib/appTheme';
+import RainbowFooter from '@/lib/RainbowFooter';
+
+/* Shared stack navigator for all module screens with persistent bottom quick menu. */
 export default function ModulesLayout() {
   return (
-    <Stack
-      screenOptions={{
-        headerShown: true,
-        headerStyle: { backgroundColor: app.canvas },
-        headerTintColor: app.ink,
-        headerShadowVisible: false,
-        /* Each screen injects its own headerLeft (back btn) and headerTitle (icon+text) */
-        contentStyle: { backgroundColor: app.canvas },
-      }}
-    />
+    <View style={st.wrap}>
+      <Stack
+        screenOptions={{
+          headerShown: true,
+          headerStyle: { backgroundColor: app.canvas },
+          headerTintColor: app.ink,
+          headerShadowVisible: false,
+          contentStyle: { backgroundColor: app.canvas },
+        }}
+      />
+      <RainbowFooter />
+    </View>
   );
 }
+
+const st = StyleSheet.create({
+  wrap: { flex: 1, backgroundColor: app.canvas },
+});
