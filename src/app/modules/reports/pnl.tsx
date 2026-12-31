@@ -2,7 +2,6 @@
  * Profit & Loss report screen — Income vs Expense ledgers & Net Profit hero.
  */
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -11,6 +10,7 @@ import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { DatePreset, PRESET_MAP, presetDates } from '@/lib/datePresets';
 import { ModuleEmptyState, ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 const PERIODS: DatePreset[] = ['this_month', 'previous_month', 'current_fy', 'this_year'];
@@ -66,7 +66,6 @@ export default function PnLScreen() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
@@ -90,7 +89,7 @@ export default function PnLScreen() {
       </View>
 
       {loading ? (
-        <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+        <View style={ms.center}><BrandLoader message="Loading records…" /></View>
       ) : error ? (
         <View style={ms.center}>
           <T style={ms.errTxt}>{error}</T>

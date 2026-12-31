@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
@@ -8,6 +7,7 @@ import { getBankList } from '@/lib/api';
 import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { ModuleEmptyState, ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 export default function BanksSettings() {
@@ -35,13 +35,12 @@ export default function BanksSettings() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
       <ModuleHeader title="Bank & Cash" subtitle={`${rows.length} ${rows.length === 1 ? 'account' : 'accounts'}  ·  UPI & Balances`} backFallback="/me" badgeIcon="card-outline" />
 
       <View style={{ flex: 1, marginTop: 12 }}>
         {loading ? (
-          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+          <View style={ms.center}><BrandLoader message="Loading records…" /></View>
         ) : error ? (
           <View style={ms.center}>
             <T style={ms.errTxt}>{error}</T>

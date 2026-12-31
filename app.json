@@ -1,41 +1,41 @@
 {
   "expo": {
-    "name": "R2K Warehouse",
-    "slug": "r2k-warehouse-app",
+    "name": "R2K ERP",
+    "slug": "r2k-one-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
-    "scheme": "r2kwarehouseapp",
+    "icon": "./assets/images/r2k-logo/r2k-erp-icon.png",
+    "scheme": "r2koneapp",
     "userInterfaceStyle": "light",
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/images/r2k-logo/r2k-erp-icon.png"
     },
     "android": {
-      "package": "com.r2k.warehouse",
+      "package": "com.r2k.one",
       "adaptiveIcon": {
-        "backgroundColor": "#4F63D2",
-        "foregroundImage": "./assets/images/android-icon-foreground.png",
-        "backgroundImage": "./assets/images/android-icon-background.png",
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/images/r2k-logo/r2k-erp-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/r2k-logo/r2k-erp-mark.png"
     },
     "plugins": [
       "expo-router",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#f4f6f9",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 96
+          "backgroundColor": "#0E2019",
+          "image": "./assets/images/r2k-logo/r2k-erp-splash.png",
+          "imageWidth": 240
         }
       ],
       "expo-font",
-      "expo-secure-store"
+      "expo-secure-store",
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": false,

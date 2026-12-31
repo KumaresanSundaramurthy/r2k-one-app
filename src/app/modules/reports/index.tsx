@@ -3,7 +3,6 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -29,7 +28,6 @@ export default function ReportsHub() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader

@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 
@@ -8,6 +7,7 @@ import { getReminderRules } from '@/lib/api';
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { ModuleEmptyState, ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 export default function RemindersSettings() {
@@ -31,13 +31,12 @@ export default function RemindersSettings() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
       <ModuleHeader title="Reminders" subtitle="Payment & follow-up rules" backFallback="/me" badgeIcon="notifications-outline" />
 
       <View style={{ flex: 1, marginTop: 12 }}>
         {loading ? (
-          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+          <View style={ms.center}><BrandLoader message="Loading records…" /></View>
         ) : (
           <FlatList
             data={rows}

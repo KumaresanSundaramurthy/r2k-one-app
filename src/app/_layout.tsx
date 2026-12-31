@@ -4,10 +4,13 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router, usePathname } fr
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import { useEffect } from 'react';
-import { ActivityIndicator, StyleSheet, View, useColorScheme } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
+import { StyleSheet, View, useColorScheme } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { StatusBar, setStatusBarStyle } from 'expo-status-bar';
 
 import { AuthProvider, useAuth } from '@/lib/auth';
+import { BrandLoader } from '@/lib/BrandLoader';
+import { ToastProvider } from '@/lib/Toast';
 import { colors } from '@/lib/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -37,17 +40,30 @@ function Gate() {
     if (session && pathname === '/login') router.replace('/(tabs)');
   }, [ready, session, pathname]);
 
+  /* Single source of truth for the global StatusBar style across every tab & stack route. */
+  const isHome = pathname === '/' || pathname === '/index' || pathname === '/(tabs)' || pathname === '/(tabs)/index';
+  const statusStyle: 'dark' | 'light' = (!ready || !fontsLoaded || !session)
+    ? 'light'
+    : (isHome || pathname.startsWith('/product/'))
+      ? 'dark'
+      : 'light';
+
+  useEffect(() => {
+    setStatusBarStyle(statusStyle, true);
+  }, [statusStyle]);
+
   if (!ready || !fontsLoaded) {
     return (
       <View style={styles.splash}>
-        <ActivityIndicator size="large" color={colors.primary} />
+        <StatusBar style="light" />
+        <BrandLoader message="Starting R2K ERP…" size={58} dark />
       </View>
     );
   }
 
   return (
     <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <StatusBar style="dark" />
+      <StatusBar style={statusStyle} animated />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="login" />
         <Stack.Screen name="(tabs)" />
@@ -59,12 +75,16 @@ function Gate() {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <Gate />
-    </AuthProvider>
+    <SafeAreaProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <Gate />
+        </AuthProvider>
+      </ToastProvider>
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  splash: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
+  splash: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0E2019' },
 });

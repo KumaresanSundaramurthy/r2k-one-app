@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
@@ -13,7 +12,6 @@ export default function HelpSettings() {
   const { session } = useAuth();
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
       <ModuleHeader title="Help & Support" subtitle="R2K ERP assistance & app info" backFallback="/me" badgeIcon="help-circle-outline" />
 

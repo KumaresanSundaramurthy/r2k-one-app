@@ -1,14 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { Alert, Animated, Easing, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
+import { useAuth } from '@/lib/auth';
 import { ModuleHeader } from '@/lib/ModuleUI';
 import { REPORT_BY_SLUG, REPORT_CATALOG, TOP_8_REPORT_SLUGS } from '@/lib/reportCatalog';
 import { T } from '@/lib/T';
+import { canViewModule } from '@/lib/useModuleAccess';
 
 const cardShadow = luxShadow;
 
@@ -99,23 +100,88 @@ const SECTIONS: HubSection[] = [
   },
 ];
 
+/* Map hub tile key -> CI3 ControllerName/UrlPath hints checked against session.RoleSubMenus */
+const HUB_PERM_KEYS: Record<string, string[]> = {
+  'new-invoice': ['invoices', 'sales'],
+  'new-quote': ['quotations', 'quotes'],
+  'new-purchase': ['purchase'],
+  'new-expense': ['expenses'],
+  invoices: ['invoices', 'sales'],
+  purchase: ['purchase'],
+  dc: ['deliverychallan', 'challan'],
+  'sales-return': ['salesreturn'],
+  expenses: ['expenses'],
+  quotations: ['quotations', 'quotes'],
+  'sales-orders': ['salesorders', 'salesorder'],
+  'purchase-orders': ['purchaseorders', 'purchaseorder'],
+  proforma: ['proforma'],
+  'purchase-return': ['purchasereturn'],
+  payments: ['payments'],
+  'indirect-income': ['indirectincome', 'otherincome'],
+  products: ['products', 'inventory'],
+  moves: ['stockmovements', 'inventory', 'products', 'moves'],
+  customers: ['customers'],
+  vendors: ['vendors'],
+  pricelists: ['pricelists', 'purchasepricelist'],
+  coa: ['chartofaccounts', 'accounting', 'coa'],
+  journals: ['journals', 'accounting'],
+  'acc-tb': ['reports', 'trialbalance', 'accounting'],
+  'acc-bs': ['reports', 'balancesheet', 'accounting'],
+  'acc-pnl': ['reports', 'profitloss', 'pnl', 'accounting'],
+  'acc-cb': ['reports', 'cashbank', 'accounting'],
+  'acc-ar': ['reports', 'outstanding', 'customers'],
+  'acc-ap': ['reports', 'outstanding', 'vendors'],
+};
+
 export default function Hub() {
+  const { session } = useAuth();
   const [query, setQuery] = useState('');
+  const secAnims = useRef(SECTIONS.map(() => new Animated.Value(1))).current;
+
+  useFocusEffect(
+    useCallback(() => {
+      secAnims.forEach((v) => v.setValue(0));
+      Animated.stagger(
+        48,
+        secAnims.map((val) =>
+          Animated.timing(val, {
+            toValue: 1,
+            duration: 280,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ),
+      ).start();
+    }, [secAnims]),
+  );
+
+  const allowedSections = useMemo(() => {
+    return SECTIONS
+      .map((sec) => ({
+        ...sec,
+        items: sec.items.filter((it) => {
+          if (sec.key === 'reports') return canViewModule(session, ['reports', it.key]);
+          const keys = HUB_PERM_KEYS[it.key];
+          return keys ? canViewModule(session, keys) : true;
+        }),
+      }))
+      .filter((sec) => sec.items.length > 0);
+  }, [session]);
 
   const filteredSections = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return SECTIONS;
-    return SECTIONS
+    if (!q) return allowedSections;
+    return allowedSections
       .map((sec) => ({
         ...sec,
         items: sec.items.filter((it) => it.label.replace(/\n/g, ' ').toLowerCase().includes(q)),
       }))
       .filter((sec) => sec.items.length > 0);
-  }, [query]);
+  }, [query, allowedSections]);
 
   const liveCount = useMemo(
-    () => SECTIONS.reduce((acc, s) => acc + s.items.filter((i) => !!i.route).length, 0),
-    [],
+    () => allowedSections.reduce((acc, s) => acc + s.items.filter((i) => !!i.route).length, 0),
+    [allowedSections],
   );
 
   const onPressItem = (item: HubItem) => {
@@ -130,8 +196,6 @@ export default function Hub() {
 
   return (
     <View style={st.root}>
-      <StatusBar style="light" />
-
       <ModuleHeader
         title="Menus"
         subtitle={`${liveCount} active modules  ·  Max 2 taps`}
@@ -167,8 +231,22 @@ export default function Hub() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={st.scroll}
       >
-        {filteredSections.map((sec) => (
-          <View key={sec.key} style={st.sectionWrap}>
+        {filteredSections.map((sec, secIdx) => {
+          const animIdx = Math.min(secIdx, secAnims.length - 1);
+          const anim = secAnims[animIdx];
+          const translateY = anim.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
+          const secScale = anim.interpolate({ inputRange: [0, 1], outputRange: [0.975, 1] });
+          return (
+          <Animated.View
+            key={sec.key}
+            style={[
+              st.sectionWrap,
+              {
+                opacity: anim,
+                transform: [{ translateY }, { scale: secScale }],
+              },
+            ]}
+          >
             <View style={st.secHead}>
               <T style={st.secTitle}>{sec.title}</T>
               {sec.key === 'create' && (
@@ -194,11 +272,6 @@ export default function Hub() {
                           size={22}
                           color={isReady ? item.fg : '#8C9791'}
                         />
-                        {isReady ? (
-                          <View style={st.liveDot} />
-                        ) : (
-                          <View style={st.soonDot} />
-                        )}
                       </View>
                       <T
                         style={[st.tileLabel, !isReady && st.tileLabelMuted]}
@@ -228,8 +301,9 @@ export default function Hub() {
                 </View>
               )}
             </View>
-          </View>
-        ))}
+          </Animated.View>
+          );
+        })}
 
         {filteredSections.length === 0 && (
           <View style={st.empty}>
@@ -344,24 +418,6 @@ const st = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: 'rgba(17, 29, 23, 0.04)',
-  },
-  liveDot: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: lux.emerald,
-  },
-  soonDot: {
-    position: 'absolute',
-    top: 4,
-    right: 4,
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: '#CBD5CE',
   },
   tileLabel: {
     fontFamily: font.semi,

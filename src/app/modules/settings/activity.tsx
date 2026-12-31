@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
@@ -8,6 +7,7 @@ import { getActivityLogPage } from '@/lib/api';
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { ModuleEmptyState, ModuleHeader, SearchFilterRow, moduleStyles as ms } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 export default function ActivityLogSettings() {
@@ -45,7 +45,6 @@ export default function ActivityLogSettings() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
       <ModuleHeader title="Activity Log" subtitle={`${total} ${total === 1 ? 'event' : 'events'}  ·  Audit Trail`} backFallback="/me" badgeIcon="time-outline" />
 
@@ -55,7 +54,7 @@ export default function ActivityLogSettings() {
 
       <View style={{ flex: 1, marginTop: 12 }}>
         {loading ? (
-          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+          <View style={ms.center}><BrandLoader message="Loading records…" /></View>
         ) : error ? (
           <View style={ms.center}>
             <T style={ms.errTxt}>{error}</T>

@@ -4,7 +4,6 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View,
@@ -19,6 +18,7 @@ import {
   ModuleEmptyState, ModuleHeader, SearchFilterRow, StatsRibbon, moduleStyles as ms, statusPillTone,
 } from '@/lib/ModuleUI';
 import { REPORT_BY_SLUG } from '@/lib/reportCatalog';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 const PERIODS: DatePreset[] = ['this_month', 'previous_month', 'last_30_days', 'current_fy', 'this_year'];
@@ -125,7 +125,6 @@ export default function GenericReportScreen() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
@@ -206,7 +205,7 @@ export default function GenericReportScreen() {
 
       <View style={{ flex: 1, marginTop: 10 }}>
         {loading ? (
-          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+          <View style={ms.center}><BrandLoader message="Loading records…" /></View>
         ) : error ? (
           <View style={ms.center}>
             <T style={ms.errTxt}>{error}</T>

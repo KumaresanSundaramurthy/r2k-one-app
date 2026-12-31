@@ -1,5 +1,4 @@
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -8,6 +7,7 @@ import { lux } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { DetailInfoRow, DetailSection } from '@/lib/DetailSheet';
 import { ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 export default function GeneralSettingsScreen() {
@@ -39,12 +39,11 @@ export default function GeneralSettingsScreen() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
       <ModuleHeader title="General Settings" subtitle="Currency, FY, formats & defaults" backFallback="/me" badgeIcon="settings-outline" />
 
       {loading ? (
-        <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+        <View style={ms.center}><BrandLoader message="Loading records…" /></View>
       ) : error ? (
         <View style={ms.center}>
           <T style={ms.errTxt}>{error}</T>

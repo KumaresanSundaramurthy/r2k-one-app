@@ -1,5 +1,4 @@
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -8,6 +7,7 @@ import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { DetailAddressBlock, DetailInfoRow, DetailSection } from '@/lib/DetailSheet';
 import { ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 export default function OrganisationSettings() {
@@ -37,12 +37,11 @@ export default function OrganisationSettings() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
       <ModuleHeader title="Organisation" subtitle="Business profile, GSTIN & addresses" backFallback="/me" badgeIcon="business-outline" />
 
       {loading ? (
-        <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+        <View style={ms.center}><BrandLoader message="Loading records…" /></View>
       ) : error ? (
         <View style={ms.center}>
           <T style={ms.errTxt}>{error}</T>

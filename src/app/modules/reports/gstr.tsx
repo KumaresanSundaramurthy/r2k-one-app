@@ -3,7 +3,6 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
@@ -11,6 +10,7 @@ import { getGstr3b } from '@/lib/api';
 import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -62,7 +62,6 @@ export default function GstrScreen() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
@@ -85,7 +84,7 @@ export default function GstrScreen() {
       </View>
 
       {loading ? (
-        <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+        <View style={ms.center}><BrandLoader message="Loading records…" /></View>
       ) : error ? (
         <View style={ms.center}>
           <T style={ms.errTxt}>{error}</T>

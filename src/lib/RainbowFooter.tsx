@@ -2,12 +2,14 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, usePathname } from 'expo-router';
-import { useRef } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { font } from '@/lib/appTheme';
+import { useAuth } from '@/lib/auth';
 import { T } from '@/lib/T';
+import { canViewModule } from '@/lib/useModuleAccess';
 
 type FooterTab = {
   key: string;
@@ -62,14 +64,32 @@ const RAINBOW_LOCATIONS = [0, 0.2, 0.42, 0.64, 0.84, 1] as const;
 
 /* Hide footer on full-screen create/edit forms so the keyboard & Save CTA stay clear. */
 function isHiddenRoute(pathname: string): boolean {
-  return pathname.endsWith('/new') || pathname.includes('/edit');
+  return (
+    pathname.endsWith('/new')
+    || pathname.includes('/edit')
+    || /\/modules\/[^/]+\/\d+(\/|$)/.test(pathname)
+  );
 }
 
 export default function RainbowFooter({ activeTabName }: { activeTabName?: string }) {
+  const { session } = useAuth();
   const insets = useSafeAreaInsets();
   const pathname = usePathname() || '/';
+  const [bootTick, setBootTick] = useState(0);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
 
-  if (isHiddenRoute(pathname)) return null;
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, () => setKeyboardOpen(true));
+    const hideSub = Keyboard.addListener(hideEvent, () => setKeyboardOpen(false));
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  if (isHiddenRoute(pathname) || keyboardOpen) return null;
 
   const hubFocused = activeTabName
     ? activeTabName === 'hub'
@@ -90,9 +110,14 @@ export default function RainbowFooter({ activeTabName }: { activeTabName?: strin
     router.navigate(tab.href as any);
   };
 
+  const onHubPage = activeTabName
+    ? activeTabName === 'hub'
+    : pathname === '/hub' || pathname === '/(tabs)/hub' || pathname.startsWith('/hub/');
+
   const onCenterPress = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    router.navigate('/hub' as any);
+    setBootTick((t) => t + 1);
+    router.navigate((onHubPage ? '/' : '/hub') as any);
   };
 
   return (
@@ -115,7 +140,7 @@ export default function RainbowFooter({ activeTabName }: { activeTabName?: strin
         <View style={st.topHighlight} pointerEvents="none" />
 
         <View style={st.row}>
-          {LEFT_TABS.map((t) => (
+          {LEFT_TABS.filter((t) => (t.key === 'invoices' ? canViewModule(session, ['invoices', 'sales']) : true)).map((t) => (
             <NavItem key={t.key} tab={t} focused={isFocused(t)} onPress={() => onTabPress(t)} />
           ))}
 
@@ -129,13 +154,13 @@ export default function RainbowFooter({ activeTabName }: { activeTabName?: strin
             <T style={[st.centerLabel, hubFocused && st.labelActive]}>Menus</T>
           </Pressable>
 
-          {RIGHT_TABS.map((t) => (
+          {RIGHT_TABS.filter((t) => (t.key === 'products' ? canViewModule(session, ['products', 'inventory']) : true)).map((t) => (
             <NavItem key={t.key} tab={t} focused={isFocused(t)} onPress={() => onTabPress(t)} />
           ))}
         </View>
       </View>
 
-      <CenterMedallion focused={hubFocused} onPress={onCenterPress} />
+      <CenterMedallion focused={hubFocused} bootTick={bootTick} onPress={onCenterPress} />
     </View>
   );
 }
@@ -155,30 +180,126 @@ function NavItem({ tab, focused, onPress }: { tab: FooterTab; focused: boolean; 
       accessibilityState={{ selected: focused }}
       accessibilityLabel={tab.label}
     >
-      <Animated.View style={[st.itemInner, { transform: [{ scale }] }]}>
-        <View style={[st.iconPill, focused && st.iconPillActive]}>
+      <Animated.View style={[st.itemInner, { transform: [{ scale }, { translateY: focused ? -1.5 : 0 }] }]}>
+        <View style={st.iconPill}>
           <Ionicons
             name={(focused ? tab.icon : tab.iconOff) as never}
-            size={20}
-            color={focused ? '#FFFFFF' : 'rgba(255,255,255,0.78)'}
+            size={focused ? 22 : 20}
+            color={focused ? '#FFFFFF' : 'rgba(255,255,255,0.68)'}
           />
         </View>
         <T style={[st.label, focused && st.labelActive]} numberOfLines={1}>
           {tab.label}
         </T>
-        <View style={[st.activeDot, focused && st.activeDotOn]} />
+        <View style={[st.activeBar, focused && st.activeBarOn]} />
       </Animated.View>
     </Pressable>
   );
 }
 
-function CenterMedallion({ focused, onPress }: { focused: boolean; onPress: () => void }) {
-  const scale = useRef(new Animated.Value(1)).current;
+const BOOT_COLORS = [
+  '#22C59B', '#22B8CF', '#4C82FB',
+  '#34D399', '#FDE68A', '#9C5CFF',
+  '#60A5FA', '#EC4899', '#FFA928',
+] as const;
+
+const BOOT_DELAYS = [
+  0, 45, 90,
+  45, 90, 135,
+  90, 135, 180,
+] as const;
+
+function CenterMedallion({ focused, bootTick, onPress }: { focused: boolean; bootTick: number; onPress: () => void }) {
+  const pressScale = useRef(new Animated.Value(1)).current;
+  const gridSpin = useRef(new Animated.Value(0)).current;
+  const pulse = useRef(new Animated.Value(0)).current;
+  const tiles = useRef(Array.from({ length: 9 }, () => new Animated.Value(0))).current;
+  const glowTiles = useRef(Array.from({ length: 9 }, () => new Animated.Value(0))).current;
+
+  const playBoot = useCallback(() => {
+    gridSpin.setValue(0);
+    pulse.setValue(0);
+    tiles.forEach((v) => v.setValue(0));
+    glowTiles.forEach((v) => v.setValue(0));
+
+    Animated.parallel([
+      Animated.timing(pulse, {
+        toValue: 1,
+        duration: 560,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(gridSpin, {
+        toValue: 1,
+        duration: 520,
+        easing: Easing.out(Easing.back(1.25)),
+        useNativeDriver: true,
+      }),
+      ...tiles.map((val, i) =>
+        Animated.sequence([
+          Animated.delay(BOOT_DELAYS[i]),
+          Animated.timing(val, {
+            toValue: 1,
+            duration: 130,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(val, {
+            toValue: 0,
+            duration: 240,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver: true,
+          }),
+        ]),
+      ),
+      ...glowTiles.map((val, i) =>
+        Animated.sequence([
+          Animated.delay(BOOT_DELAYS[i]),
+          Animated.timing(val, {
+            toValue: 1,
+            duration: 110,
+            easing: Easing.out(Easing.quad),
+            useNativeDriver: true,
+          }),
+          Animated.timing(val, {
+            toValue: 0,
+            duration: 300,
+            easing: Easing.out(Easing.cubic),
+            useNativeDriver: true,
+          }),
+        ]),
+      ),
+    ]).start(() => {
+      gridSpin.setValue(0);
+      pulse.setValue(0);
+    });
+  }, [gridSpin, pulse, tiles, glowTiles]);
+
+  useEffect(() => {
+    if (bootTick > 0) playBoot();
+  }, [bootTick, playBoot]);
+
   const pop = (to: number) =>
-    Animated.spring(scale, { toValue: to, friction: 6, tension: 120, useNativeDriver: true }).start();
+    Animated.spring(pressScale, { toValue: to, friction: 6, tension: 120, useNativeDriver: true }).start();
+
+  const rotate = gridSpin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] });
+  const ringScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1.55] });
+  const ringOpacity = pulse.interpolate({ inputRange: [0, 0.2, 1], outputRange: [0, 0.85, 0] });
 
   return (
     <View pointerEvents="box-none" style={st.medallionWrap}>
+      {/* Expanding Windows-boot halo pulse ring */}
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          st.bootRing,
+          {
+            opacity: ringOpacity,
+            transform: [{ scale: ringScale }],
+          },
+        ]}
+      />
+
       <Pressable
         onPressIn={() => pop(0.92)}
         onPressOut={() => pop(1)}
@@ -187,14 +308,47 @@ function CenterMedallion({ focused, onPress }: { focused: boolean; onPress: () =
         accessibilityLabel="Menus"
         accessibilityState={{ selected: focused }}
       >
-        <Animated.View style={[st.medallionHalo, { transform: [{ scale }] }]}>
+        <Animated.View style={[st.medallionHalo, { transform: [{ scale: pressScale }] }]}>
           <LinearGradient
             colors={focused ? ['#15603A', '#0F5132', '#0B3E26'] : ['#163226', '#0E2019', '#091510']}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
             style={[st.medallion, focused && st.medallionActive]}
           >
-            <Ionicons name="apps" size={23} color="#FFFFFF" />
+            <Animated.View style={[st.bootGrid, { transform: [{ rotate }] }]}>
+              {[0, 1, 2].map((row) => (
+                <View key={row} style={st.bootRow}>
+                  {[0, 1, 2].map((col) => {
+                    const idx = row * 3 + col;
+                    const tileScale = tiles[idx].interpolate({
+                      inputRange: [0, 0.45, 1],
+                      outputRange: [1, 0.35, 1.24],
+                    });
+                    return (
+                      <Animated.View
+                        key={col}
+                        style={[
+                          st.bootTile,
+                          focused && idx === 4 && st.bootTileCenterOn,
+                          { transform: [{ scale: tileScale }] },
+                        ]}
+                      >
+                        <Animated.View
+                          style={[
+                            StyleSheet.absoluteFill,
+                            st.bootTileFill,
+                            {
+                              backgroundColor: BOOT_COLORS[idx],
+                              opacity: glowTiles[idx],
+                            },
+                          ]}
+                        />
+                      </Animated.View>
+                    );
+                  })}
+                </View>
+              ))}
+            </Animated.View>
           </LinearGradient>
         </Animated.View>
       </Pressable>
@@ -259,36 +413,30 @@ const st = StyleSheet.create({
   itemTouch: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 2 },
   itemInner: { alignItems: 'center', justifyContent: 'center', gap: 3 },
   iconPill: {
-    width: 44,
-    height: 30,
-    borderRadius: 15,
+    width: 36,
+    height: 28,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  iconPillActive: {
-    backgroundColor: 'rgba(255, 255, 255, 0.22)',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.28)',
   },
   label: {
     fontFamily: font.med,
     fontSize: 10.5,
-    color: 'rgba(255, 255, 255, 0.78)',
+    color: 'rgba(255, 255, 255, 0.72)',
     letterSpacing: 0.15,
   },
   labelActive: {
     fontFamily: font.bold,
     color: '#FFFFFF',
   },
-  activeDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
+  activeBar: {
+    width: 16,
+    height: 2.5,
+    borderRadius: 99,
     backgroundColor: 'transparent',
-    marginTop: 1,
+    marginTop: 2,
   },
-  activeDotOn: {
-    backgroundColor: '#C8A96B',
+  activeBarOn: {
+    backgroundColor: '#FDE68A',
   },
 
   centerSlot: {
@@ -334,5 +482,35 @@ const st = StyleSheet.create({
   medallionActive: {
     borderColor: '#FDE68A',
     borderWidth: 2,
+  },
+  bootRing: {
+    position: 'absolute',
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    borderWidth: 2.5,
+    borderColor: '#FDE68A',
+  },
+  bootGrid: {
+    width: 22,
+    height: 22,
+    justifyContent: 'space-between',
+  },
+  bootRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  bootTile: {
+    width: 5.5,
+    height: 5.5,
+    borderRadius: 1.6,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  bootTileCenterOn: {
+    backgroundColor: '#FDE68A',
+  },
+  bootTileFill: {
+    borderRadius: 1.6,
   },
 });

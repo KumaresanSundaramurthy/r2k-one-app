@@ -1,21 +1,28 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Image, Linking, Modal, Pressable, RefreshControl,
+  ActivityIndicator, Alert, Image, Linking, Modal, Pressable, RefreshControl,
   ScrollView, StyleSheet, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { InvoiceFormData, getInvoiceFormData } from '@/lib/api';
+import {
+  ApiError, InvoiceFormData, deleteInvoice, getInvoiceFormData, getInvoicePaymentAttachments,
+  getInvoicePdfBase64, recordInvoicePayment, updateInvoiceStatus,
+} from '@/lib/api';
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
+import { DocPrintPdfSheet, printPdfBase64, saveBase64File } from '@/lib/exportClient';
 import {
-  addressLine, avatarTone, fmtInvoiceDate, fmtQty, initialsOf, inr2,
+  addressLine, avatarTone, fmtInvoiceDate, fmtQty, initialsOf, inr2, todayYmd,
 } from '@/lib/invoiceKit';
+import { FormField, FormSectionCard, MasterFormSheet } from '@/lib/MasterFormSheet';
 import { ModuleHeader, statusPillTone } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { useToast } from '@/lib/Toast';
+import { MOD_UID, useModuleAccess } from '@/lib/useModuleAccess';
 
 const cardShadow = luxShadow;
 
@@ -49,12 +56,29 @@ export default function InvoiceDetailScreen() {
   const { uid } = useLocalSearchParams<{ uid: string }>();
   const transUID = Number(uid);
   const { session } = useAuth();
+  const toast = useToast();
+  const access = useModuleAccess(session, MOD_UID.Invoices);
+  const canEdit = access.canAction('edit');
+  const canDelete = access.canAction('delete');
 
   const [data, setData] = useState<InvoiceFormData | null>(null);
+  const [payAtts, setPayAtts] = useState<Array<Record<string, any>>>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [previewImg, setPreviewImg] = useState<{ url: string; name: string } | null>(null);
+
+  /* Actions state */
+  const [docSheetOpen, setDocSheetOpen] = useState(false);
+  const [docBusy, setDocBusy] = useState<'print' | 'pdf' | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
+  const [payAmt, setPayAmt] = useState('');
+  const [payTypeUID, setPayTypeUID] = useState(0);
+  const [payRef, setPayRef] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [paySaving, setPaySaving] = useState(false);
+  const [payErr, setPayErr] = useState('');
 
   const load = useCallback(async (silent = false) => {
     if (!session || !Number.isFinite(transUID) || transUID <= 0) {
@@ -65,8 +89,12 @@ export default function InvoiceDetailScreen() {
     if (!silent) setLoading(true);
     setError('');
     try {
-      const res = await getInvoiceFormData(session, transUID);
+      const [res, pa] = await Promise.all([
+        getInvoiceFormData(session, transUID),
+        getInvoicePaymentAttachments(session, transUID).catch(() => []),
+      ]);
       setData(res);
+      setPayAtts(pa);
     } catch (e: any) {
       setError(e?.message ?? 'Failed to load invoice details.');
     } finally {
@@ -156,9 +184,127 @@ export default function InvoiceDetailScreen() {
     Linking.openURL(`https://wa.me/${waPhone}?text=${msg}`).catch(() => {});
   };
 
+  const paymentTypes = useMemo(() => {
+    const raw = (data as any)?.PaymentTypes;
+    return Array.isArray(raw) && raw.length > 0
+      ? (raw as Array<{ PaymentTypeUID: number; Name: string }>)
+      : [
+          { PaymentTypeUID: 1, Name: 'Cash' },
+          { PaymentTypeUID: 4, Name: 'UPI' },
+          { PaymentTypeUID: 3, Name: 'Bank Transfer' },
+          { PaymentTypeUID: 2, Name: 'Cheque' },
+        ];
+  }, [data]);
+
+  const handlePrintPdf = async (mode: 'print' | 'pdf') => {
+    if (!session || docBusy || !transUID) return;
+    setDocBusy(mode);
+    try {
+      const pdf = await getInvoicePdfBase64(session, transUID, 'A4');
+      if (!pdf.base64) throw new Error('Empty PDF returned.');
+      if (mode === 'print') {
+        setDocSheetOpen(false);
+        await printPdfBase64({ fileName: pdf.filename, base64: pdf.base64 });
+      } else {
+        const res = await saveBase64File({ fileName: pdf.filename, mime: 'application/pdf', base64: pdf.base64 });
+        if (!res.cancelled) {
+          setDocSheetOpen(false);
+          toast.success(`Saved ${res.fileName}`);
+        }
+      }
+    } catch (e: any) {
+      toast.error(e instanceof ApiError ? e.message : (e?.message ?? `Failed to ${mode === 'print' ? 'print' : 'download'} PDF.`));
+    } finally {
+      setDocBusy(null);
+    }
+  };
+
+  const openRecordPayment = () => {
+    setPayErr('');
+    setPayAmt(balAmt > 0 ? String(Number(balAmt.toFixed(2))) : '');
+    setPayTypeUID(paymentTypes[0]?.PaymentTypeUID ?? 1);
+    setPayRef('');
+    setPayNotes('');
+    setPayOpen(true);
+  };
+
+  const handleSavePayment = async () => {
+    if (!session || paySaving) return;
+    const amt = Number(payAmt);
+    setPayErr('');
+    if (!Number.isFinite(amt) || amt <= 0) { setPayErr('Enter a payment amount greater than zero.'); return; }
+    setPaySaving(true);
+    try {
+      await recordInvoicePayment(session, {
+        TransUID: transUID,
+        PaymentTypeUID: payTypeUID || 1,
+        Amount: amt,
+        PaymentDate: todayYmd(),
+        ReferenceNo: payRef.trim() || undefined,
+        Notes: payNotes.trim() || undefined,
+      });
+      toast.success(`Payment of ${inr2(amt)} recorded.`);
+      setPayOpen(false);
+      load(true);
+    } catch (e: any) {
+      const msg = e instanceof ApiError ? e.message : 'Could not record payment.';
+      setPayErr(msg);
+      toast.error(msg);
+    } finally {
+      setPaySaving(false);
+    }
+  };
+
+  const handleCancelInvoice = () => {
+    if (!session || statusBusy) return;
+    Alert.alert('Cancel Invoice', `Mark ${invNum} as Cancelled? Stock will be reversed.`, [
+      { text: 'Keep Invoice', style: 'cancel' },
+      {
+        text: 'Cancel Invoice',
+        style: 'destructive',
+        onPress: async () => {
+          setStatusBusy(true);
+          try {
+            await updateInvoiceStatus(session, { TransUID: transUID, Status: 'Cancelled', CancelReason: 'Cancelled from mobile app' });
+            toast.success(`${invNum} cancelled.`);
+            load(true);
+          } catch (e: any) {
+            toast.error(e instanceof ApiError ? e.message : 'Could not cancel invoice.');
+          } finally {
+            setStatusBusy(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleDeleteInvoice = () => {
+    if (!session || statusBusy) return;
+    Alert.alert('Delete Invoice', `Delete ${invNum}? Stock will be reversed and linked payments removed.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete',
+        style: 'destructive',
+        onPress: async () => {
+          setStatusBusy(true);
+          try {
+            await deleteInvoice(session, { TransUID: transUID });
+            toast.success(`${invNum} deleted.`);
+            router.back();
+          } catch (e: any) {
+            toast.error(e instanceof ApiError ? e.message : 'Could not delete invoice.');
+          } finally {
+            setStatusBusy(false);
+          }
+        },
+      },
+    ]);
+  };
+
+  const canRecordPay = displayStatus !== 'Paid' && displayStatus !== 'Cancelled' && displayStatus !== 'Draft' && balAmt > 0.01;
+
   return (
     <View style={st.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
@@ -166,15 +312,35 @@ export default function InvoiceDetailScreen() {
         subtitle={`${displayStatus}  ·  ${transDate}`}
         dotColor={displayStatus === 'Paid' ? lux.emeraldBright : lux.gold}
         backFallback="/modules/invoices"
-        actionLabel={transUID > 0 && !loading && !error ? 'Edit' : undefined}
-        actionIcon="create-outline"
-        onAction={transUID > 0 && !loading && !error ? () => router.push(`/modules/invoices/edit/${transUID}` as any) : undefined}
-        actionAccessibilityLabel="Edit invoice"
+        right={transUID > 0 && !loading && !error ? (
+          <View style={st.hdrRight}>
+            <Pressable
+              onPress={() => setDocSheetOpen(true)}
+              style={({ pressed }) => [st.hdrShareBtn, pressed && { opacity: 0.8 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Print or PDF"
+            >
+              <Ionicons name="print-outline" size={16} color="#FFFFFF" />
+              <T style={st.hdrShareTxt}>Export</T>
+            </Pressable>
+            {canEdit && (
+              <Pressable
+                onPress={() => router.push(`/modules/invoices/edit/${transUID}` as any)}
+                style={({ pressed }) => [st.hdrEditBtn, pressed && { opacity: 0.88, transform: [{ scale: 0.97 }] }]}
+                accessibilityRole="button"
+                accessibilityLabel="Edit invoice"
+              >
+                <Ionicons name="create-outline" size={15} color={lux.heroMid} />
+                <T style={st.hdrEditTxt}>Edit</T>
+              </Pressable>
+            )}
+          </View>
+        ) : undefined}
       />
 
       {loading ? (
         <View style={st.center}>
-          <ActivityIndicator size="large" color={lux.emerald} />
+          <BrandLoader message="Loading records…" />
           <T style={st.centerTxt}>Loading invoice details…</T>
         </View>
       ) : error ? (
@@ -404,7 +570,38 @@ export default function InvoiceDetailScreen() {
             </View>
           )}
 
-          {/* 5. Notes & Terms Card */}
+          {/* 5. Payment Attachments (from getPaymentAttachments) */}
+          {payAtts.length > 0 && (
+            <View style={st.card}>
+              <View style={st.secHead}>
+                <T style={st.secTitle}>Payment Receipts</T>
+                <View style={st.countBadge}><T style={st.countBadgeTxt}>{payAtts.length}</T></View>
+              </View>
+              <View style={{ gap: 8 }}>
+                {payAtts.map((pa, i) => {
+                  const u = pickUrl(pa);
+                  return (
+                    <Pressable
+                      key={String(pa.AttachUID ?? i)}
+                      onPress={() => { if (u) Linking.openURL(u).catch(() => {}); }}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}
+                    >
+                      <Ionicons name="receipt-outline" size={18} color={lux.emerald} />
+                      <View style={{ flex: 1 }}>
+                        <T style={st.itemName} numberOfLines={1}>{String(pa.FileName ?? 'Receipt')}</T>
+                        <T style={st.itemMeta} numberOfLines={1}>
+                          {[pa.PaymentMode, Number(pa.Amount ?? 0) > 0 ? inr2(Number(pa.Amount)) : ''].filter(Boolean).join(' · ')}
+                        </T>
+                      </View>
+                      <Ionicons name="open-outline" size={16} color={lux.inkMuted} />
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          {/* 6. Notes & Terms Card */}
           {(!!notes || !!terms) && (
             <View style={st.card}>
               {!!notes && (
@@ -423,6 +620,73 @@ export default function InvoiceDetailScreen() {
           )}
         </ScrollView>
       )}
+
+      {/* Floating Bottom Action Bar */}
+      {!loading && !error && transUID > 0 && (canDelete || (canEdit && displayStatus !== 'Cancelled') || canRecordPay) && (
+        <SafeAreaView edges={['bottom']} style={st.actionBarWrap}>
+          <View style={st.actionBar}>
+            {canDelete && (
+              <Pressable onPress={handleDeleteInvoice} disabled={statusBusy} style={st.actIconDanger} accessibilityLabel="Delete invoice">
+                <Ionicons name="trash-outline" size={18} color={lux.red} />
+              </Pressable>
+            )}
+            {canEdit && displayStatus !== 'Cancelled' && (
+              <Pressable onPress={handleCancelInvoice} disabled={statusBusy} style={st.actIcon} accessibilityLabel="Cancel invoice">
+                <Ionicons name="ban-outline" size={18} color={lux.amber} />
+              </Pressable>
+            )}
+            {canRecordPay && (
+              <Pressable onPress={openRecordPayment} style={st.actPayBtn}>
+                <Ionicons name="cash-outline" size={16} color="#FFFFFF" />
+                <T style={st.actPayTxt}>Record Pay</T>
+              </Pressable>
+            )}
+          </View>
+        </SafeAreaView>
+      )}
+
+      {/* Print / PDF Sheet */}
+      <DocPrintPdfSheet
+        visible={docSheetOpen}
+        title="Export Invoice"
+        subtitle={`${invNum} · ${partyName}`}
+        busy={docBusy}
+        onPrint={() => handlePrintPdf('print')}
+        onPdf={() => handlePrintPdf('pdf')}
+        onClose={() => setDocSheetOpen(false)}
+      />
+
+      {/* Record Payment Sheet */}
+      <MasterFormSheet
+        visible={payOpen}
+        title="Record Payment"
+        subtitle={`${invNum} · Balance ${inr2(balAmt)}`}
+        icon="cash-outline"
+        saving={paySaving}
+        saveLabel="Save Payment"
+        error={payErr}
+        onClose={() => setPayOpen(false)}
+        onSave={handleSavePayment}
+      >
+        <FormSectionCard title="Payment Details" subtitle="Amount, mode & reference" icon="wallet-outline" iconBg={lux.sageTint} iconColor={lux.emerald}>
+          <FormField label="AMOUNT RECEIVED" value={payAmt} onChangeText={setPayAmt} placeholder="0.00" keyboardType="decimal-pad" prefix="₹" required />
+          <View style={{ gap: 6 }}>
+            <T style={st.payModeLbl}>PAYMENT MODE</T>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 7 }}>
+              {paymentTypes.map((pt) => {
+                const on = payTypeUID === pt.PaymentTypeUID;
+                return (
+                  <Pressable key={pt.PaymentTypeUID} onPress={() => setPayTypeUID(pt.PaymentTypeUID)} style={[st.modeChip, on && st.modeChipOn]}>
+                    <T style={[st.modeChipTxt, on && st.modeChipTxtOn]}>{pt.Name}</T>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
+          <FormField label="REFERENCE NO." value={payRef} onChangeText={setPayRef} placeholder="UTR / Cheque / Transaction ID" />
+          <FormField label="NOTES" value={payNotes} onChangeText={setPayNotes} placeholder="Optional payment remarks…" multiline />
+        </FormSectionCard>
+      </MasterFormSheet>
 
       {/* Full-Screen Image Lightbox Modal */}
       <Modal
@@ -624,6 +888,56 @@ const st = StyleSheet.create({
   totRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   totLbl: { fontFamily: font.med, fontSize: 12.5, color: lux.inkMuted },
   totVal: { fontFamily: font.semi, fontSize: 12.5, color: lux.inkSoft },
+  hdrRight: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  hdrShareBtn: {
+    height: 36, paddingHorizontal: 11, borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.20)',
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+  },
+  hdrShareTxt: { fontFamily: font.bold, fontSize: 12, color: '#FFFFFF' },
+  hdrEditBtn: {
+    height: 36, paddingHorizontal: 12, borderRadius: 12,
+    backgroundColor: '#F6E7C1', flexDirection: 'row', alignItems: 'center', gap: 4,
+  },
+  hdrEditTxt: { fontFamily: font.bold, fontSize: 12.5, color: lux.heroMid },
+  actionBarWrap: {
+    position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 20, elevation: 12,
+    backgroundColor: '#FAF9F6', borderTopWidth: 1, borderTopColor: lux.sageLine,
+  },
+  actionBar: {
+    flexDirection: 'row', alignItems: 'center', gap: 9,
+    paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10,
+  },
+  actIcon: {
+    width: 44, height: 46, borderRadius: 13,
+    backgroundColor: lux.amberTint, borderWidth: 1, borderColor: '#F2DDA8',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  actIconDanger: {
+    width: 44, height: 46, borderRadius: 13,
+    backgroundColor: lux.redTint, borderWidth: 1, borderColor: '#F4CBD5',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  actPdfBtn: {
+    flex: 0.45, height: 46, borderRadius: 13,
+    backgroundColor: lux.sageTint, borderWidth: 1, borderColor: '#C5D8CD',
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
+  },
+  actPdfTxt: { fontFamily: font.bold, fontSize: 13.5, color: lux.emeraldDeep },
+  actPayBtn: {
+    flex: 1, height: 46, borderRadius: 13,
+    backgroundColor: lux.emerald,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+  },
+  actPayTxt: { fontFamily: font.bold, fontSize: 13.5, color: '#FFFFFF' },
+  payModeLbl: { fontFamily: font.bold, fontSize: 10, letterSpacing: 0.65, color: '#566A60' },
+  modeChip: {
+    paddingHorizontal: 13, paddingVertical: 8, borderRadius: 999,
+    backgroundColor: '#F3F6F4', borderWidth: 1, borderColor: '#DCE5DE',
+  },
+  modeChipOn: { backgroundColor: lux.sageTint, borderColor: lux.emerald, borderWidth: 1.5 },
+  modeChipTxt: { fontFamily: font.semi, fontSize: 12.5, color: lux.inkSoft },
+  modeChipTxtOn: { fontFamily: font.bold, color: lux.emeraldDeep },
   grandRow: {
     flexDirection: 'row',
     alignItems: 'center',

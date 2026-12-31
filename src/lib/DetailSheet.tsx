@@ -6,13 +6,14 @@
  * here once and every master detail overlay updates together.
  */
 import { Ionicons } from '@expo/vector-icons';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, View,
+  ActivityIndicator, Animated, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { useBottomSheetMotion } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
 
@@ -27,11 +28,14 @@ export type DetailSheetProps = {
   avatarBg?: string;
   avatarFg?: string;
   imageUrl?: string | null;
+  imageCount?: number;
+  onAvatarPress?: () => void;
   icon?: string;
   loading?: boolean;
   error?: string;
   onRetry?: () => void;
   onClose: () => void;
+  headerBottom?: React.ReactNode;
   footer?: React.ReactNode;
   children?: React.ReactNode;
 };
@@ -47,11 +51,14 @@ export function DetailSheet({
   avatarBg = lux.sageTint,
   avatarFg = lux.emeraldDeep,
   imageUrl,
+  imageCount = 0,
+  onAvatarPress,
   icon = 'document-text-outline',
   loading = false,
   error = '',
   onRetry,
   onClose,
+  headerBottom,
   footer,
   children,
 }: DetailSheetProps) {
@@ -71,7 +78,20 @@ export function DetailSheet({
             </View>
             <View style={st.headRow}>
               {imageUrl && /^https?:\/\//i.test(imageUrl) ? (
-                <Image source={{ uri: imageUrl }} style={st.headImg} resizeMode="cover" />
+                <Pressable
+                  disabled={!onAvatarPress}
+                  onPress={onAvatarPress}
+                  style={st.headImgWrap}
+                  accessibilityRole={onAvatarPress ? 'button' : undefined}
+                  accessibilityLabel="Preview images"
+                >
+                  <Image source={{ uri: imageUrl }} style={st.headImg} resizeMode="cover" />
+                  {imageCount > 1 && (
+                    <View style={st.headImgBadge}>
+                      <T style={st.headImgBadgeTxt}>{imageCount}</T>
+                    </View>
+                  )}
+                </Pressable>
               ) : avatarText ? (
                 <View style={[st.headAvatar, { backgroundColor: avatarBg }]}>
                   <T style={[st.headAvatarTxt, { color: avatarFg }]}>{avatarText}</T>
@@ -98,13 +118,13 @@ export function DetailSheet({
                 <Ionicons name="close" size={18} color={lux.inkSoft} />
               </Pressable>
             </View>
+            {headerBottom}
           </View>
 
           {/* Warm-Ivory Scrollable Body */}
           {loading ? (
             <View style={st.center}>
-              <ActivityIndicator size="large" color={lux.emerald} />
-              <T style={st.loadingTxt}>Loading details…</T>
+              <BrandLoader message="Loading details…" size={48} />
             </View>
           ) : error ? (
             <View style={st.center}>
@@ -264,6 +284,120 @@ function isImg(obj: Record<string, any>, url: string): boolean {
   return /\.(jpe?g|png|webp|gif|bmp|heic)(\?.*)?$/i.test(String(obj.FileName ?? url));
 }
 
+export type CarouselImage = { url: string; name?: string };
+
+export function extractImageAttachments(attachments: Array<Record<string, any>>): CarouselImage[] {
+  const out: CarouselImage[] = [];
+  const seen = new Set<string>();
+  attachments.forEach((a, i) => {
+    const url = pickUrl(a);
+    if (!url || seen.has(url) || !isImg(a, url)) return;
+    seen.add(url);
+    out.push({ url, name: String(a.FileName ?? a.OriginalName ?? a.name ?? `Image ${i + 1}`) });
+  });
+  return out;
+}
+
+/**
+ * Full-screen image preview carousel with 3-second auto-advance,
+ * play/pause toggle, prev/next arrows, and tappable progress dots.
+ */
+export function ImageCarouselModal({
+  visible,
+  images,
+  title = 'Images',
+  initialIndex = 0,
+  intervalMs = 3000,
+  onClose,
+}: {
+  visible: boolean;
+  images: CarouselImage[];
+  title?: string;
+  initialIndex?: number;
+  intervalMs?: number;
+  onClose: () => void;
+}) {
+  const [idx, setIdx] = useState(initialIndex);
+  const [playing, setPlaying] = useState(true);
+  const count = images.length;
+
+  useEffect(() => {
+    if (visible) {
+      setIdx(initialIndex < count ? initialIndex : 0);
+      setPlaying(count > 1);
+    }
+  }, [visible, initialIndex, count]);
+
+  useEffect(() => {
+    if (!visible || !playing || count <= 1) return;
+    const t = setInterval(() => {
+      setIdx((prev) => (prev + 1) % count);
+    }, intervalMs);
+    return () => clearInterval(t);
+  }, [visible, playing, count, intervalMs, idx]);
+
+  if (!visible || count === 0) return null;
+  const current = images[idx] ?? images[0];
+
+  const go = (next: number) => setIdx((next + count) % count);
+
+  return (
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+      <View style={st.lbOverlay}>
+        <SafeAreaView style={{ flex: 1 }}>
+          <View style={st.lbTop}>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T style={st.lbTitle} numberOfLines={1}>{current?.name || title}</T>
+              {count > 1 && (
+                <T style={st.lbSub}>{`${idx + 1} / ${count}  ·  ${playing ? `Auto ${Math.round(intervalMs / 1000)}s` : 'Paused'}`}</T>
+              )}
+            </View>
+            {count > 1 && (
+              <Pressable
+                onPress={() => setPlaying((p) => !p)}
+                style={st.lbClose}
+                hitSlop={8}
+                accessibilityLabel={playing ? 'Pause slideshow' : 'Play slideshow'}
+              >
+                <Ionicons name={playing ? 'pause' : 'play'} size={18} color="#FFFFFF" />
+              </Pressable>
+            )}
+            <Pressable onPress={onClose} style={st.lbClose} hitSlop={10} accessibilityLabel="Close preview">
+              <Ionicons name="close" size={22} color="#FFFFFF" />
+            </Pressable>
+          </View>
+
+          <View style={st.lbCenter}>
+            {current?.url && (
+              <Image source={{ uri: current.url }} style={{ width: '100%', height: '100%' }} resizeMode="contain" />
+            )}
+            {count > 1 && (
+              <>
+                <Pressable onPress={() => go(idx - 1)} style={[st.lbNav, st.lbNavLeft]} hitSlop={10} accessibilityLabel="Previous image">
+                  <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
+                </Pressable>
+                <Pressable onPress={() => go(idx + 1)} style={[st.lbNav, st.lbNavRight]} hitSlop={10} accessibilityLabel="Next image">
+                  <Ionicons name="chevron-forward" size={22} color="#FFFFFF" />
+                </Pressable>
+              </>
+            )}
+          </View>
+
+          {count > 1 && (
+            <View style={st.lbDots}>
+              {images.map((im, i) => (
+                <Pressable key={`${im.url}-${i}`} onPress={() => setIdx(i)} hitSlop={8}>
+                  <View style={[st.lbDot, i === idx && st.lbDotOn]} />
+                </Pressable>
+              ))}
+            </View>
+          )}
+        </SafeAreaView>
+      </View>
+    </Modal>
+  );
+}
+
 export function DetailGallery({ attachments }: { attachments: Array<Record<string, any>> }) {
   const [preview, setPreview] = useState<{ url: string; name: string } | null>(null);
   const imgs: Array<{ key: string; url: string; name: string }> = [];
@@ -337,7 +471,63 @@ export const detailFooterStyles = StyleSheet.create({
   btnSecondaryTxt: { fontFamily: font.bold, fontSize: 13.5, color: lux.emeraldDeep },
 });
 
+export function DetailStatusToggle({
+  active,
+  busy = false,
+  disabled = false,
+  entityLabel = 'Account',
+  onToggle,
+}: {
+  active: boolean;
+  busy?: boolean;
+  disabled?: boolean;
+  entityLabel?: string;
+  onToggle: (next: boolean) => void;
+}) {
+  return (
+    <View style={[st.statusCard, !active && st.statusCardOff]}>
+      <View style={[st.statusDot, { backgroundColor: active ? lux.emerald : '#94A3B8' }]} />
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <T style={st.statusTitle}>{active ? 'Active' : 'Inactive'}</T>
+        <T style={st.statusSub} numberOfLines={1}>
+          {active ? `${entityLabel} is visible for new transactions` : `${entityLabel} is paused from new selections`}
+        </T>
+      </View>
+      {busy ? (
+        <ActivityIndicator size="small" color={lux.emerald} />
+      ) : (
+        <Switch
+          value={active}
+          disabled={disabled || busy}
+          onValueChange={onToggle}
+          trackColor={{ false: '#CBD5E1', true: '#7EC4A0' }}
+          thumbColor={active ? lux.emerald : '#FFFFFF'}
+          accessibilityLabel={`Toggle ${entityLabel.toLowerCase()} active status`}
+        />
+      )}
+    </View>
+  );
+}
+
 const st = StyleSheet.create({
+  statusCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F3F8F5',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#D6E6DC',
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+  },
+  statusCardOff: {
+    backgroundColor: '#F4F5F6',
+    borderColor: '#DFE3E8',
+  },
+  statusDot: { width: 9, height: 9, borderRadius: 5 },
+  statusTitle: { fontFamily: font.bold, fontSize: 13, color: lux.ink },
+  statusSub: { fontFamily: font.med, fontSize: 11, color: lux.inkMuted },
   overlay: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { backgroundColor: 'rgba(17, 29, 23, 0.42)' },
   sheet: { backgroundColor: '#FAF9F6', borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '88%', overflow: 'hidden' },
@@ -345,7 +535,23 @@ const st = StyleSheet.create({
   handleHit: { width: '100%', alignItems: 'center', paddingTop: 8, paddingBottom: 12 },
   handle: { width: 42, height: 4.5, borderRadius: 3, backgroundColor: '#A9BEB1' },
   headRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
+  headImgWrap: { position: 'relative' },
   headImg: { width: 44, height: 44, borderRadius: 14, backgroundColor: lux.white, borderWidth: 1, borderColor: lux.sageLine },
+  headImgBadge: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: lux.emerald,
+    borderWidth: 1.5,
+    borderColor: lux.sageBand,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headImgBadgeTxt: { fontFamily: font.bold, fontSize: 9.5, color: '#FFFFFF' },
   headAvatar: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   headAvatarTxt: { fontFamily: font.bold, fontSize: 15 },
   headIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: '#DCEAE2', borderWidth: 1, borderColor: '#C5D8CD', alignItems: 'center', justifyContent: 'center' },
@@ -395,8 +601,27 @@ const st = StyleSheet.create({
   docChip: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 9, borderRadius: 10, backgroundColor: lux.canvas, borderWidth: 1, borderColor: lux.line },
   docName: { flex: 1, fontFamily: font.semi, fontSize: 12, color: lux.ink },
   lbOverlay: { flex: 1, backgroundColor: 'rgba(9, 21, 16, 0.96)' },
-  lbTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 12 },
-  lbTitle: { flex: 1, fontFamily: font.bold, fontSize: 14, color: '#FFFFFF', marginRight: 12 },
+  lbTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, paddingVertical: 12, gap: 10 },
+  lbTitle: { flexShrink: 1, fontFamily: font.bold, fontSize: 14, color: '#FFFFFF' },
+  lbSub: { fontFamily: font.med, fontSize: 11, color: 'rgba(255,255,255,0.68)', marginTop: 2 },
   lbClose: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(255,255,255,0.14)', alignItems: 'center', justifyContent: 'center' },
-  lbCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12 },
+  lbCenter: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12, position: 'relative' },
+  lbNav: {
+    position: 'absolute',
+    top: '50%',
+    marginTop: -21,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: 'rgba(0,0,0,0.48)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lbNavLeft: { left: 14 },
+  lbNavRight: { right: 14 },
+  lbDots: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, paddingBottom: 24, paddingTop: 6 },
+  lbDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.34)' },
+  lbDotOn: { width: 22, backgroundColor: lux.gold },
 });

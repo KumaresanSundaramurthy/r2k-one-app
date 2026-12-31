@@ -1,37 +1,107 @@
 /**
- * Customers master screen — with shared quiet-luxury `DetailSheet` overlay.
+ * Customers master screen — clickable stat filters, CSV/Excel/PDF export,
+ * 3-tab mobile detail overlay (Overview | Transactions | Statement),
+ * and Clone / Email / Call / WhatsApp / Edit / Delete actions.
  */
 import { Ionicons } from '@expo/vector-icons';
-import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import * as Haptics from 'expo-haptics';
+import { Stack, router } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Linking, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, Alert, FlatList, Image, Linking, Pressable, RefreshControl, StyleSheet, View,
 } from 'react-native';
 
 import {
-  ApiError, CustomerListRow, PartyDetailData, deleteCustomer, getCustomerDetail, getCustomerStats, getCustomersPage,
+  ApiError, CustomerListFilter, CustomerListRow, PartyDetailData, deleteCustomer,
+  getCustomerDetail, getCustomerProfileTab, getCustomerStatementTab, getCustomerStats,
+  getCustomerTags, getCustomerTypes, getCustomersPage, toggleCustomerStatus,
 } from '@/lib/api';
 import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
+import { BrandLoader } from '@/lib/BrandLoader';
+import { CustomerGroupsView } from '@/lib/CustomerGroupsView';
 import {
-  DetailAddressBlock, DetailGallery, DetailHeroCard, DetailInfoRow, DetailSection, DetailSheet,
-  detailFooterStyles as df,
+  CustomerStatementTab, CustomerTransactionsTab, StatementPayload, TxSection,
+} from '@/lib/CustomerProfileTabs';
+import { DatePreset, presetDates } from '@/lib/datePresets';
+import {
+  CarouselImage, DetailAddressBlock, DetailGallery, DetailHeroCard, DetailInfoRow, DetailSection, DetailSheet,
+  DetailStatusToggle, ImageCarouselModal, extractImageAttachments, detailFooterStyles as df,
 } from '@/lib/DetailSheet';
+import { ExportFormat, ExportSheet, exportAndSaveFile } from '@/lib/exportClient';
 import { avatarTone, compactInr, initialsOf } from '@/lib/invoiceKit';
 import {
   ModuleEmptyState, ModuleHeader, SearchFilterRow, StatsRibbon, StatsRibbonItem,
   moduleStyles as ms,
 } from '@/lib/ModuleUI';
+import {
+  EMPTY_PARTY_FILTER, PartyFilterSheet, PartyFilterState, countPartyFilters,
+} from '@/lib/PartyFilterSheet';
 import { PartyFormSheet } from '@/lib/PartyFormSheet';
 import { T } from '@/lib/T';
+import { useToast } from '@/lib/Toast';
+import { MOD_UID, useModuleAccess } from '@/lib/useModuleAccess';
 
 const ROW_LIMIT = 25;
+type StatKey = 'all' | 'active' | 'collect' | 'pay';
+type DetailTab = 'overview' | 'transactions' | 'statement';
+
+function parseCustomerImages(row: CustomerListRow | null | undefined, detailAttachments?: Array<Record<string, any>>): CarouselImage[] {
+  const out: CarouselImage[] = [];
+  const seen = new Set<string>();
+  const add = (url: unknown, name?: string) => {
+    const s = String(url ?? '').trim();
+    if (!s || !/^https?:\/\//i.test(s) || seen.has(s)) return;
+    seen.add(s);
+    out.push({ url: s, name });
+  };
+  if (row) {
+    add(row.Image, String(row.Name ?? 'Customer'));
+    add(row.PrimaryImageUrl, String(row.Name ?? 'Customer'));
+    if (row.AttachmentsJson) {
+      try {
+        const parsed = JSON.parse(row.AttachmentsJson);
+        if (Array.isArray(parsed)) {
+          for (const it of parsed) {
+            const u = String(it?.url ?? it?.Url ?? '').trim();
+            if (u && /\.(jpe?g|png|webp|gif|bmp|heic)(\?.*)?$/i.test(String(it?.name ?? u))) {
+              add(u, String(it?.name ?? 'Image'));
+            }
+          }
+        }
+      } catch { /* ignore malformed json */ }
+    }
+  }
+  if (detailAttachments?.length) {
+    for (const im of extractImageAttachments(detailAttachments)) add(im.url, im.name);
+  }
+  return out;
+}
 
 export default function CustomersScreen() {
   const { session } = useAuth();
+  const toast = useToast();
+  const access = useModuleAccess(session, MOD_UID.Customers);
+  const canGroups = access.canTab('groups');
+  const canCreate = access.canAction('create');
+  const canEdit = access.canAction('edit');
+  const canDelete = access.canAction('delete');
+  const canExport = access.canAction('export');
+  const canClone = access.canAction('clone') && canCreate;
+  const dateFmt = session?.GenSettings?.ListDateFormat ?? 'd M Y';
+  const [mainTab, setMainTab] = useState<'customers' | 'groups'>('customers');
+  const [groupCreateTick, setGroupCreateTick] = useState(0);
+  const [groupTotal, setGroupTotal] = useState(0);
+
+  /* If role/plan disables Groups, stay strictly on Customers */
+  useEffect(() => {
+    if (access.ready && !canGroups && mainTab === 'groups') {
+      setMainTab('customers');
+    }
+  }, [access.ready, canGroups, mainTab]);
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
+  const [activeStat, setActiveStat] = useState<StatKey>('all');
   const [rows, setRows] = useState<CustomerListRow[]>([]);
   const [total, setTotal] = useState(0);
   const [pageNo, setPageNo] = useState(1);
@@ -43,14 +113,58 @@ export default function CustomersScreen() {
   const [error, setError] = useState('');
   const reqId = useRef(0);
 
-  /* Common DetailSheet state */
+  /* Filter sheet state */
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterState, setFilterState] = useState<PartyFilterState>(EMPTY_PARTY_FILTER);
+  const [filterCustTypes, setFilterCustTypes] = useState<Array<{ CustomerTypeUID: number; TypeName: string }>>([]);
+  const [filterTags, setFilterTags] = useState<string[]>([]);
+  const [statusBusy, setStatusBusy] = useState(false);
+
+  useEffect(() => {
+    if (!filterOpen || !session) return;
+    if (filterCustTypes.length === 0) getCustomerTypes().then(setFilterCustTypes).catch(() => {});
+    if (filterTags.length === 0) getCustomerTags(session).then(setFilterTags).catch(() => {});
+  }, [filterOpen, session, filterCustTypes.length, filterTags.length]);
+
+  /* Export sheet state */
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState<ExportFormat | null>(null);
+
+  /* Common DetailSheet state + 3 tabs */
   const [selectedRow, setSelectedRow] = useState<CustomerListRow | null>(null);
+  const [detailTab, setDetailTab] = useState<DetailTab>('overview');
   const [detail, setDetail] = useState<PartyDetailData | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
 
-  /* Add / Edit form state */
+  /* Transactions tab state (lazy loaded per selected customer) */
+  const [txSections, setTxSections] = useState<TxSection[]>([]);
+  const [txLoadedFor, setTxLoadedFor] = useState<number>(0);
+  const [txLoading, setTxLoading] = useState(false);
+  const [txError, setTxError] = useState('');
+
+  /* Statement tab state (lazy loaded per selected customer + date range) */
+  const [stmtPreset, setStmtPreset] = useState<DatePreset>('current_fy');
+  const [stmtData, setStmtData] = useState<StatementPayload | null>(null);
+  const [stmtLoadedKey, setStmtLoadedKey] = useState('');
+  const [stmtLoading, setStmtLoading] = useState(false);
+  const [stmtError, setStmtError] = useState('');
+
+  /* Image preview carousel (3s auto-slide) */
+  const [carouselOpen, setCarouselOpen] = useState(false);
+  const [carouselImages, setCarouselImages] = useState<CarouselImage[]>([]);
+  const [carouselTitle, setCarouselTitle] = useState('Images');
+
+  const openCarousel = (imgs: CarouselImage[], title: string) => {
+    if (imgs.length === 0) return;
+    setCarouselImages(imgs);
+    setCarouselTitle(title);
+    setCarouselOpen(true);
+  };
+
+  /* Add / Edit / Clone form state */
   const [formOpen, setFormOpen] = useState(false);
+  const [cloneMode, setCloneMode] = useState(false);
   const [editUID, setEditUID] = useState<number | undefined>(undefined);
   const [editData, setEditData] = useState<PartyDetailData | null>(null);
 
@@ -59,13 +173,32 @@ export default function CustomersScreen() {
     return () => clearTimeout(t);
   }, [search]);
 
+  /* Active backend filter shared by BOTH list query AND export query */
+  const extraFilter = useMemo<Omit<CustomerListFilter, 'SearchAllData'>>(() => {
+    const out: Omit<CustomerListFilter, 'SearchAllData'> = {};
+    if (activeStat === 'active') out.IsActive = 1;
+    else if (filterState.IsActive === 0 || filterState.IsActive === 1) out.IsActive = filterState.IsActive;
+
+    if (activeStat === 'collect') out.BalanceType = 'Debit';
+    else if (activeStat === 'pay') out.BalanceType = 'Credit';
+    else if (filterState.BalanceType) out.BalanceType = filterState.BalanceType;
+
+    if (filterState.CustomerTypeUIDs.length > 0) out.CustomerTypeUIDs = filterState.CustomerTypeUIDs;
+    if (filterState.Tags.length > 0) out.Tags = filterState.Tags;
+    if (filterState.SortKey === 'name_asc') out.NameSorting = 1;
+    else if (filterState.SortKey === 'name_desc') out.NameSorting = 2;
+    else if (filterState.SortKey === 'bal_asc') out.BalanceSorting = 1;
+    else if (filterState.SortKey === 'bal_desc') out.BalanceSorting = 2;
+    return out;
+  }, [activeStat, filterState]);
+
   const fetchPage = useCallback(async (pg: number, replace: boolean) => {
     if (!session) return;
     const id = ++reqId.current;
     if (replace) { setLoading(true); setError(''); } else setLoadingMore(true);
     try {
       const [res, stRes] = await Promise.all([
-        getCustomersPage(session, pg, debounced, ROW_LIMIT),
+        getCustomersPage(session, pg, debounced, ROW_LIMIT, extraFilter),
         replace ? getCustomerStats(session).catch(() => null) : Promise.resolve(null),
       ]);
       if (id !== reqId.current) return;
@@ -80,18 +213,61 @@ export default function CustomersScreen() {
     } finally {
       if (id === reqId.current) { setLoading(false); setLoadingMore(false); setRefreshing(false); }
     }
-  }, [session, debounced]);
+  }, [session, debounced, extraFilter]);
 
   useEffect(() => { fetchPage(1, true); }, [fetchPage]);
 
+  const loadTransactionsTab = useCallback(async (custUID: number, force = false) => {
+    if (!session || !custUID) return;
+    if (!force && txLoadedFor === custUID) return;
+    setTxLoading(true);
+    setTxError('');
+    try {
+      const res = await getCustomerProfileTab(session, custUID, 'transactions');
+      setTxSections((res.TxData ?? []) as TxSection[]);
+      setTxLoadedFor(custUID);
+    } catch (e: any) {
+      setTxError(e?.message ?? 'Failed to load transactions.');
+    } finally {
+      setTxLoading(false);
+    }
+  }, [session, txLoadedFor]);
+
+  const loadStatementTab = useCallback(async (custUID: number, preset: DatePreset, from: string, to: string, force = false) => {
+    if (!session || !custUID) return;
+    const key = `${custUID}:${from}:${to}`;
+    if (!force && stmtLoadedKey === key) return;
+    setStmtLoading(true);
+    setStmtError('');
+    setStmtPreset(preset);
+    try {
+      const res = await getCustomerStatementTab(session, custUID, from, to);
+      setStmtData(res as StatementPayload);
+      setStmtLoadedKey(key);
+    } catch (e: any) {
+      setStmtError(e?.message ?? 'Failed to load statement.');
+    } finally {
+      setStmtLoading(false);
+    }
+  }, [session, stmtLoadedKey]);
+
   const openDetail = useCallback(async (row: CustomerListRow) => {
+    const uid = Number(row.CustomerUID);
     setSelectedRow(row);
+    setDetailTab('overview');
     setDetail(null);
     setDetailError('');
+    setTxSections([]);
+    setTxLoadedFor(0);
+    setTxError('');
+    setStmtData(null);
+    setStmtLoadedKey('');
+    setStmtPreset('current_fy');
+    setStmtError('');
     if (!session) return;
     setDetailLoading(true);
     try {
-      const res = await getCustomerDetail(session, Number(row.CustomerUID));
+      const res = await getCustomerDetail(session, uid);
       setDetail(res);
     } catch (e: any) {
       setDetailError(e?.message ?? 'Failed to load customer details.');
@@ -100,19 +276,63 @@ export default function CustomersScreen() {
     }
   }, [session]);
 
-  const totalCount = Number(stats.TotalCustomers ?? stats.total ?? total) || total;
-  const activeCount = Number(stats.ActiveCustomers ?? stats.active ?? totalCount) || totalCount;
-  const toCollect = Number(stats.ToCollect ?? stats.TotalReceivable ?? stats.toCollect ?? 0);
-  const toPay = Number(stats.ToPay ?? stats.TotalPayable ?? stats.toPay ?? 0);
+  const onSwitchDetailTab = (tab: DetailTab) => {
+    setDetailTab(tab);
+    const uid = Number(selectedRow?.CustomerUID ?? 0);
+    if (!uid) return;
+    if (tab === 'transactions') loadTransactionsTab(uid);
+    if (tab === 'statement') {
+      const range = presetDates(stmtPreset);
+      loadStatementTab(uid, stmtPreset, range.DateFrom ?? '', range.DateTo ?? '');
+    }
+  };
 
-  const ribbonItems: StatsRibbonItem<'all' | 'collect' | 'pay' | 'active'>[] = [
+  const handleExport = async (format: ExportFormat) => {
+    if (!session || exporting) return;
+    setExporting(format);
+    try {
+      const filter: CustomerListFilter = {
+        ...extraFilter,
+        ...(debounced ? { SearchAllData: debounced } : {}),
+      };
+      const result = await exportAndSaveFile({
+        path: 'api/customers/exportCustomers',
+        type: format,
+        fileBaseName: 'Customer_Data',
+        body: { orgId: session.Org.OrgUID, Filter: filter },
+      });
+      if (!result.cancelled) setExportOpen(false);
+    } catch (e: any) {
+      Alert.alert('Export failed', e?.message ?? 'Could not export customers.');
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  /* Real NestJS getCustomerStats keys */
+  const totalCount = Number(stats.TotalCount ?? total) || total;
+  const activeCount = Number(stats.ActiveCount ?? totalCount) || 0;
+  const toCollectCount = Number(stats.ToCollectCount ?? 0);
+  const toCollectAmount = Number(stats.ToCollectAmount ?? 0);
+  const toPayCount = Number(stats.ToPayCount ?? 0);
+  const toPayAmount = Number(stats.ToPayAmount ?? 0);
+
+  const ribbonItems: StatsRibbonItem<StatKey>[] = [
     { key: 'all', label: 'Total', dot: '#B69350', value: String(totalCount), sub: 'Parties' },
     { key: 'active', label: 'Active', dot: lux.emerald, value: String(activeCount), sub: 'Live' },
-    { key: 'collect', label: 'Collect', dot: '#D97706', value: compactInr(toCollect), sub: 'Receivable' },
-    { key: 'pay', label: 'Payable', dot: lux.red, value: compactInr(toPay), sub: 'Credit' },
+    { key: 'collect', label: 'Collect', dot: '#D97706', value: compactInr(toCollectAmount), sub: `${toCollectCount} party` },
+    { key: 'pay', label: 'Payable', dot: lux.red, value: compactInr(toPayAmount), sub: `${toPayCount} party` },
   ];
 
+  const statLabels: Record<StatKey, string> = {
+    all: 'Directory',
+    active: 'Active only',
+    collect: 'To Collect',
+    pay: 'Payable',
+  };
+
   const openCall = (mob: string) => Linking.openURL(`tel:${mob.replace(/[^\d+]/g, '')}`).catch(() => {});
+  const openEmail = (email: string) => Linking.openURL(`mailto:${email}`).catch(() => {});
   const openWA = (mob: string, name: string) => {
     const d = mob.replace(/\D/g, '');
     const p = d.length === 10 ? `91${d}` : d;
@@ -129,15 +349,36 @@ export default function CustomersScreen() {
     const isCollect = balType === 'Debit' && bal > 0.01;
     const isPay = balType === 'Credit' && bal > 0.01;
     const av = avatarTone(name, Number(item.IsActive ?? 1) === 0);
+    const rowImages = parseCustomerImages(item);
 
     return (
       <Pressable
         onPress={() => openDetail(item)}
         style={({ pressed }) => [st.card, pressed && { opacity: 0.88, transform: [{ scale: 0.992 }] }]}
       >
-        <View style={[st.avatar, { backgroundColor: av.bg }]}>
-          <T style={[st.avatarTxt, { color: av.fg }]}>{initialsOf(name)}</T>
-        </View>
+        {rowImages.length > 0 ? (
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
+              openCarousel(rowImages, name);
+            }}
+            hitSlop={4}
+            style={st.avatarImgWrap}
+            accessibilityRole="button"
+            accessibilityLabel={`Preview ${name} images`}
+          >
+            <Image source={{ uri: rowImages[0].url }} style={st.avatarImg} resizeMode="cover" />
+            {rowImages.length > 1 && (
+              <View style={st.avatarBadge}>
+                <T style={st.avatarBadgeTxt}>{rowImages.length}</T>
+              </View>
+            )}
+          </Pressable>
+        ) : (
+          <View style={[st.avatar, { backgroundColor: av.bg }]}>
+            <T style={[st.avatarTxt, { color: av.fg }]}>{initialsOf(name)}</T>
+          </View>
+        )}
         <View style={st.body}>
           <View style={st.line}>
             <T style={st.name} numberOfLines={1}>{name}</T>
@@ -182,47 +423,128 @@ export default function CustomersScreen() {
   const dName = String(d.Name ?? selectedRow?.Name ?? 'Customer').trim();
   const dAv = avatarTone(dName);
   const dMobile = String(d.MobileNumber ?? selectedRow?.MobileNumber ?? '').trim();
+  const dEmail = String(d.EmailAddress ?? selectedRow?.EmailAddress ?? '').trim();
   const dBal = Number(selectedRow?.ClosingBalance ?? 0);
   const dBalType = String(selectedRow?.ClosingBalanceType ?? 'Debit');
   const dIsCollect = dBalType === 'Debit' && dBal > 0.01;
   const dBanks = detail?.BankDetails ?? [];
+  const dUID = Number(selectedRow?.CustomerUID ?? 0);
+  const dImages = useMemo(
+    () => parseCustomerImages(selectedRow, detail?.Attachments),
+    [selectedRow, detail?.Attachments],
+  );
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
         title="Customers"
-        subtitle={`${loading && rows.length === 0 ? 'Loading…' : `${total} ${total === 1 ? 'customer' : 'customers'}`}  ·  Directory`}
-        actionLabel="New"
-        actionIcon="add"
-        onAction={() => { setEditUID(undefined); setEditData(null); setFormOpen(true); }}
-        actionAccessibilityLabel="New customer"
+        subtitle={
+          mainTab === 'groups'
+            ? `${groupTotal} ${groupTotal === 1 ? 'group' : 'groups'}  ·  Customer Groups`
+            : `${loading && rows.length === 0 ? 'Loading…' : `${total} ${total === 1 ? 'customer' : 'customers'}`}  ·  ${statLabels[activeStat]}`
+        }
+        right={
+          <View style={st.hdrRight}>
+            {mainTab === 'customers' && canExport && (
+              <Pressable
+                onPress={() => setExportOpen(true)}
+                style={({ pressed }) => [st.hdrExportBtn, pressed && { opacity: 0.8 }]}
+                accessibilityRole="button"
+                accessibilityLabel="Export customers"
+              >
+                <Ionicons name="download-outline" size={17} color={lux.gold} />
+              </Pressable>
+            )}
+            {canCreate && (
+              <Pressable
+                onPress={() => {
+                  if (mainTab === 'groups') {
+                    setGroupCreateTick((n) => n + 1);
+                  } else {
+                    setCloneMode(false); setEditUID(undefined); setEditData(null); setFormOpen(true);
+                  }
+                }}
+                style={({ pressed }) => [st.hdrNewBtn, pressed && { opacity: 0.88, transform: [{ scale: 0.97 }] }]}
+                accessibilityRole="button"
+                accessibilityLabel={mainTab === 'groups' ? 'New customer group' : 'New customer'}
+              >
+                <Ionicons name="add" size={16} color={lux.heroMid} />
+                <T style={st.hdrNewTxt}>New</T>
+              </Pressable>
+            )}
+          </View>
+        }
       />
 
+      {/* Customers | Groups Switcher — shown ONLY when role & plan enable Groups */}
+      {canGroups && (
+        <View style={st.mainTabWrap}>
+          <View style={st.mainTabBar}>
+            <Pressable
+              onPress={() => setMainTab('customers')}
+              style={[st.mainTabPill, mainTab === 'customers' && st.mainTabPillOn]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: mainTab === 'customers' }}
+            >
+              <Ionicons name="person-outline" size={14} color={mainTab === 'customers' ? '#FFFFFF' : lux.inkSoft} />
+              <T style={[st.mainTabTxt, mainTab === 'customers' && st.mainTabTxtOn]}>Customers</T>
+            </Pressable>
+            <Pressable
+              onPress={() => setMainTab('groups')}
+              style={[st.mainTabPill, mainTab === 'groups' && st.mainTabPillOn]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: mainTab === 'groups' }}
+            >
+              <Ionicons name="people-outline" size={14} color={mainTab === 'groups' ? '#FFFFFF' : lux.inkSoft} />
+              <T style={[st.mainTabTxt, mainTab === 'groups' && st.mainTabTxtOn]}>Groups</T>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
+      {canGroups && mainTab === 'groups' && session ? (
+        <CustomerGroupsView
+          session={session}
+          createTick={groupCreateTick}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onTotalChange={setGroupTotal}
+        />
+      ) : (
+      <>
       <View style={ms.pad}>
         <SearchFilterRow
           value={search}
           onChangeText={setSearch}
           placeholder="Search name, area, mobile…"
+          activeCount={countPartyFilters(filterState)}
+          onOpenFilter={() => setFilterOpen(true)}
           accessibilityLabel="Search customers"
         />
         <StatsRibbon
           items={ribbonItems}
-          activeKey="all"
+          activeKey={activeStat}
           loaded={statsLoaded}
-          onSelect={() => {}}
+          onSelect={(key) => {
+            if (key === activeStat) return;
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            setRows([]);
+            setTotal(0);
+            setLoading(true);
+            setActiveStat(key);
+          }}
           segments={[
-            { value: toCollect, color: '#E59B2C' },
-            { value: toPay, color: '#2E8B63' },
+            { value: toCollectAmount, color: '#E59B2C' },
+            { value: toPayAmount, color: '#2E8B63' },
           ]}
         />
       </View>
 
       <View style={{ flex: 1, marginTop: 10 }}>
         {loading && rows.length === 0 ? (
-          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+          <View style={ms.center}><BrandLoader size={22} /></View>
         ) : error && rows.length === 0 ? (
           <View style={ms.center}>
             <T style={ms.errTxt}>{error}</T>
@@ -249,16 +571,18 @@ export default function CustomersScreen() {
             ListEmptyComponent={
               <ModuleEmptyState
                 icon="people-outline"
-                title="No customers found"
-                actionLabel={debounced ? 'Clear search' : undefined}
-                onAction={debounced ? () => { setSearch(''); setDebounced(''); } : undefined}
+                title={activeStat === 'all' ? 'No customers found' : `No ${statLabels[activeStat].toLowerCase()} customers`}
+                actionLabel={debounced || activeStat !== 'all' || countPartyFilters(filterState) > 0 ? 'Clear filters' : undefined}
+                onAction={debounced || activeStat !== 'all' || countPartyFilters(filterState) > 0 ? () => { setSearch(''); setDebounced(''); setActiveStat('all'); setFilterState(EMPTY_PARTY_FILTER); } : undefined}
               />
             }
           />
         )}
       </View>
+      </>
+      )}
 
-      {/* Common DetailSheet Overlay — Customer Information */}
+      {/* Common DetailSheet Overlay — 3 Mobile Tabs (Overview | Transactions | Statement) */}
       <DetailSheet
         visible={!!selectedRow}
         title={dName}
@@ -267,125 +591,277 @@ export default function CustomersScreen() {
         avatarText={initialsOf(dName)}
         avatarBg={dAv.bg}
         avatarFg={dAv.fg}
-        imageUrl={String(d.Image ?? selectedRow?.Image ?? '') || null}
-        loading={detailLoading}
-        error={detailError}
+        imageUrl={dImages[0]?.url ?? null}
+        imageCount={dImages.length}
+        onAvatarPress={dImages.length > 0 ? () => openCarousel(dImages, dName) : undefined}
+        loading={detailTab === 'overview' && detailLoading}
+        error={detailTab === 'overview' ? detailError : ''}
         onRetry={selectedRow ? () => openDetail(selectedRow) : undefined}
         onClose={() => setSelectedRow(null)}
+        headerBottom={
+          <View style={st.tabBar}>
+            {([
+              { key: 'overview', label: 'Overview', icon: 'person-outline' },
+              { key: 'transactions', label: 'Transactions', icon: 'receipt-outline' },
+              { key: 'statement', label: 'Statement', icon: 'book-outline' },
+            ] as const).map((t) => {
+              const active = detailTab === t.key;
+              return (
+                <Pressable
+                  key={t.key}
+                  onPress={() => onSwitchDetailTab(t.key)}
+                  style={[st.tabPill, active && st.tabPillOn]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Ionicons name={t.icon as never} size={13} color={active ? '#FFFFFF' : lux.inkSoft} />
+                  <T style={[st.tabTxt, active && st.tabTxtOn]}>{t.label}</T>
+                </Pressable>
+              );
+            })}
+          </View>
+        }
         footer={
           selectedRow ? (
             <>
-              <Pressable
-                onPress={() => {
-                  const uid = Number(selectedRow.CustomerUID);
-                  Alert.alert('Delete Customer', `Delete "${dName}"? Customers with transactions cannot be deleted.`, [
-                    { text: 'Cancel', style: 'cancel' },
-                    {
-                      text: 'Delete',
-                      style: 'destructive',
-                      onPress: async () => {
-                        if (!session) return;
-                        try {
-                          await deleteCustomer(session, uid);
-                          setSelectedRow(null);
-                          fetchPage(1, true);
-                        } catch (e: any) {
-                          Alert.alert('Cannot delete', e instanceof ApiError ? e.message : 'Delete failed.');
-                        }
+              {canDelete && (
+                <Pressable
+                  onPress={() => {
+                    const uid = Number(selectedRow.CustomerUID);
+                    Alert.alert('Delete Customer', `Delete "${dName}"? Customers with transactions cannot be deleted.`, [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Delete',
+                        style: 'destructive',
+                        onPress: async () => {
+                          if (!session) return;
+                          try {
+                            await deleteCustomer(session, uid);
+                            setSelectedRow(null);
+                            toast.success(`Customer "${dName}" deleted.`);
+                            fetchPage(1, true);
+                          } catch (e: any) {
+                            toast.error(e instanceof ApiError ? e.message : 'Delete failed.');
+                          }
+                        },
                       },
-                    },
-                  ]);
-                }}
-                style={st.delBtn}
-                accessibilityLabel="Delete customer"
-              >
-                <Ionicons name="trash-outline" size={18} color={lux.red} />
-              </Pressable>
-              {!!dMobile && (
-                <Pressable onPress={() => openCall(dMobile)} style={st.smIconBtn} accessibilityLabel="Call">
-                  <Ionicons name="call-outline" size={18} color={lux.emeraldDeep} />
+                    ]);
+                  }}
+                  style={st.delBtn}
+                  accessibilityLabel="Delete customer"
+                >
+                  <Ionicons name="trash-outline" size={17} color={lux.red} />
+                </Pressable>
+              )}
+              {canClone && (
+                <Pressable
+                  onPress={() => {
+                    const snapshot = detail;
+                    if (!snapshot) {
+                      Alert.alert('Please wait', 'Customer details are still loading.');
+                      return;
+                    }
+                    setSelectedRow(null);
+                    setTimeout(() => {
+                      setCloneMode(true);
+                      setEditUID(undefined);
+                      setEditData(snapshot);
+                      setFormOpen(true);
+                    }, 180);
+                  }}
+                  style={st.smIconBtn}
+                  accessibilityLabel="Clone customer"
+                >
+                  <Ionicons name="copy-outline" size={17} color={lux.slate} />
+                </Pressable>
+              )}
+              {!!dEmail && (
+                <Pressable onPress={() => openEmail(dEmail)} style={st.smIconBtn} accessibilityLabel="Email customer">
+                  <Ionicons name="mail-outline" size={17} color={lux.emeraldDeep} />
                 </Pressable>
               )}
               {!!dMobile && (
-                <Pressable onPress={() => openWA(dMobile, dName)} style={st.smIconBtn} accessibilityLabel="WhatsApp">
-                  <Ionicons name="logo-whatsapp" size={18} color="#15803D" />
+                <Pressable onPress={() => openCall(dMobile)} style={st.smIconBtn} accessibilityLabel="Call customer">
+                  <Ionicons name="call-outline" size={17} color={lux.emeraldDeep} />
                 </Pressable>
               )}
-              <Pressable
-                onPress={() => {
-                  const uid = Number(selectedRow.CustomerUID);
-                  const dSnapshot = detail;
-                  setSelectedRow(null);
-                  setTimeout(() => {
-                    setEditUID(uid);
-                    setEditData(dSnapshot);
-                    setFormOpen(true);
-                  }, 180);
-                }}
-                style={df.btnPrimary}
-              >
-                <Ionicons name="create-outline" size={17} color="#FFFFFF" />
-                <T style={df.btnPrimaryTxt}>Edit Customer</T>
-              </Pressable>
+              {!!dMobile && (
+                <Pressable onPress={() => openWA(dMobile, dName)} style={st.smIconBtn} accessibilityLabel="WhatsApp customer">
+                  <Ionicons name="logo-whatsapp" size={17} color="#15803D" />
+                </Pressable>
+              )}
+              {canEdit && (
+                <Pressable
+                  onPress={() => {
+                    const uid = Number(selectedRow.CustomerUID);
+                    const dSnapshot = detail;
+                    setSelectedRow(null);
+                    setTimeout(() => {
+                      setCloneMode(false);
+                      setEditUID(uid);
+                      setEditData(dSnapshot);
+                      setFormOpen(true);
+                    }, 180);
+                  }}
+                  style={df.btnPrimary}
+                >
+                  <Ionicons name="create-outline" size={16} color="#FFFFFF" />
+                  <T style={df.btnPrimaryTxt}>Edit</T>
+                </Pressable>
+              )}
             </>
           ) : undefined
         }
       >
-        <DetailHeroCard
-          label="CLOSING BALANCE"
-          value={dBal > 0.01 ? `₹${fmtIndian(dBal)}` : 'Settled'}
-          valueColor={dIsCollect ? lux.amber : dBal > 0.01 ? lux.emeraldDeep : lux.inkMuted}
-          statusText={dBal > 0.01 ? (dIsCollect ? 'To Collect' : 'Advance') : 'Clear'}
-          statusBg={dIsCollect ? lux.amberTint : lux.sageTint}
-          statusFg={dIsCollect ? lux.amber : lux.emeraldDeep}
-          kpis={[
-            { label: 'Opening', value: Number(d.OpeningBalance ?? 0) > 0 ? `₹${fmtIndian(Number(d.OpeningBalance))}` : '—' },
-            { label: 'Credit Limit', value: Number(d.CreditLimit ?? 0) > 0 ? `₹${fmtIndian(Number(d.CreditLimit))}` : '—' },
-            { label: 'Credit Days', value: Number(d.CreditPeriod ?? 0) > 0 ? `${d.CreditPeriod}d` : '—' },
-          ]}
-        />
+        {detailTab === 'overview' && (
+          <>
+            <DetailHeroCard
+              label="CLOSING BALANCE"
+              value={dBal > 0.01 ? `₹${fmtIndian(dBal)}` : 'Settled'}
+              valueColor={dIsCollect ? lux.amber : dBal > 0.01 ? lux.emeraldDeep : lux.inkMuted}
+              statusText={dBal > 0.01 ? (dIsCollect ? 'To Collect' : 'Advance') : 'Clear'}
+              statusBg={dIsCollect ? lux.amberTint : lux.sageTint}
+              statusFg={dIsCollect ? lux.amber : lux.emeraldDeep}
+              kpis={[
+                { label: 'Opening', value: Number(d.OpeningBalance ?? 0) > 0 ? `₹${fmtIndian(Number(d.OpeningBalance))}` : '—' },
+                { label: 'Credit Limit', value: Number(d.CreditLimit ?? 0) > 0 ? `₹${fmtIndian(Number(d.CreditLimit))}` : '—' },
+                { label: 'Credit Days', value: Number(d.CreditPeriod ?? 0) > 0 ? `${d.CreditPeriod}d` : '—' },
+              ]}
+            />
 
-        <DetailSection title="CONTACT & IDENTITY">
-          <DetailInfoRow icon="call-outline" label="Mobile" value={d.MobileNumber} />
-          <DetailInfoRow icon="mail-outline" label="Email" value={d.EmailAddress} divided />
-          <DetailInfoRow icon="business-outline" label="Company" value={d.CompanyName} divided />
-          <DetailInfoRow icon="person-outline" label="Contact Person" value={d.ContactPerson} divided />
-          <DetailInfoRow icon="call-outline" label="Work Phone" value={d.WorkPhone || d.LandlineNumber} divided />
-          <DetailInfoRow icon="shield-checkmark-outline" label="GSTIN" value={d.GSTIN} divided />
-          <DetailInfoRow icon="card-outline" label="PAN" value={d.PANNumber} divided />
-          <DetailInfoRow icon="pricetag-outline" label="Default Discount" value={Number(d.DiscountPercent ?? 0) > 0 ? `${d.DiscountPercent}%` : ''} divided />
-        </DetailSection>
+            <DetailStatusToggle
+              active={Number(d.IsActive ?? selectedRow?.IsActive ?? 1) === 1}
+              busy={statusBusy}
+              disabled={!canEdit}
+              entityLabel="Customer"
+              onToggle={async (next) => {
+                if (!session || !selectedRow || statusBusy) return;
+                const uid = Number(selectedRow.CustomerUID);
+                const flag: 0 | 1 = next ? 1 : 0;
+                setStatusBusy(true);
+                try {
+                  await toggleCustomerStatus(session, uid, flag);
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+                  setSelectedRow((prev) => (prev ? { ...prev, IsActive: flag } : prev));
+                  setDetail((prev) => (prev ? { ...prev, Data: { ...prev.Data, IsActive: flag } } : prev));
+                  setRows((prev) => prev.map((r) => (Number(r.CustomerUID) === uid ? { ...r, IsActive: flag } : r)));
+                  toast.success(`Customer marked ${next ? 'Active' : 'Inactive'}.`);
+                  getCustomerStats(session).then((s) => s && setStats(s)).catch(() => {});
+                } catch (e: any) {
+                  toast.error(e instanceof ApiError ? e.message : 'Failed to update status.');
+                } finally {
+                  setStatusBusy(false);
+                }
+              }}
+            />
 
-        {(detail?.BillingAddr || detail?.ShippingAddr) && (
-          <DetailSection title="ADDRESSES">
-            <DetailAddressBlock label="BILLING ADDRESS" addr={detail?.BillingAddr} />
-            <DetailAddressBlock label="SHIPPING ADDRESS" addr={detail?.ShippingAddr} />
-          </DetailSection>
+            <DetailSection title="CONTACT & IDENTITY">
+              <DetailInfoRow icon="call-outline" label="Mobile" value={d.MobileNumber} />
+              <DetailInfoRow icon="mail-outline" label="Email" value={d.EmailAddress} divided />
+              <DetailInfoRow icon="business-outline" label="Company" value={d.CompanyName} divided />
+              <DetailInfoRow icon="person-outline" label="Contact Person" value={d.ContactPerson} divided />
+              <DetailInfoRow icon="call-outline" label="Work Phone" value={d.WorkPhone || d.LandlineNumber} divided />
+              <DetailInfoRow icon="shield-checkmark-outline" label="GSTIN" value={d.GSTIN} divided />
+              <DetailInfoRow icon="card-outline" label="PAN" value={d.PANNumber} divided />
+              <DetailInfoRow icon="pricetag-outline" label="Default Discount" value={Number(d.DiscountPercent ?? 0) > 0 ? `${d.DiscountPercent}%` : ''} divided />
+            </DetailSection>
+
+            {(detail?.BillingAddr || detail?.ShippingAddr) && (
+              <DetailSection title="ADDRESSES">
+                <DetailAddressBlock label="BILLING ADDRESS" addr={detail?.BillingAddr} />
+                <DetailAddressBlock label="SHIPPING ADDRESS" addr={detail?.ShippingAddr} />
+              </DetailSection>
+            )}
+
+            {dBanks.length > 0 && (
+              <DetailSection title="BANK & UPI DETAILS" rightBadge={`${dBanks.length}`}>
+                {dBanks.map((b, i) => (
+                  <View key={String(b.CustBankDetUID ?? i)} style={i > 0 ? st.bankDiv : undefined}>
+                    <DetailInfoRow label="Holder" value={b.BankAccountHolderName} />
+                    <DetailInfoRow label="Account No." value={b.BankAccountNumber} />
+                    <DetailInfoRow label="IFSC" value={b.BankIFSC_Code} />
+                    <DetailInfoRow label="Branch" value={b.BankBranchName} />
+                    <DetailInfoRow label="UPI ID" value={b.UPI_Id} />
+                  </View>
+                ))}
+              </DetailSection>
+            )}
+
+            {!!detail?.Attachments?.length && <DetailGallery attachments={detail.Attachments} />}
+
+            {(!!d.Notes || !!d.Tags) && (
+              <DetailSection title="NOTES & TAGS">
+                <DetailInfoRow label="Tags" value={d.Tags} />
+                <DetailInfoRow label="Notes" value={d.Notes} divided={!!d.Tags} />
+              </DetailSection>
+            )}
+          </>
         )}
 
-        {dBanks.length > 0 && (
-          <DetailSection title="BANK & UPI DETAILS" rightBadge={`${dBanks.length}`}>
-            {dBanks.map((b, i) => (
-              <View key={String(b.CustBankDetUID ?? i)} style={i > 0 ? st.bankDiv : undefined}>
-                <DetailInfoRow label="Holder" value={b.BankAccountHolderName} />
-                <DetailInfoRow label="Account No." value={b.BankAccountNumber} />
-                <DetailInfoRow label="IFSC" value={b.BankIFSC_Code} />
-                <DetailInfoRow label="Branch" value={b.BankBranchName} />
-                <DetailInfoRow label="UPI ID" value={b.UPI_Id} />
-              </View>
-            ))}
-          </DetailSection>
+        {detailTab === 'transactions' && (
+          <CustomerTransactionsTab
+            sections={txSections}
+            loading={txLoading}
+            error={txError}
+            dateFmt={dateFmt}
+            onRetry={() => loadTransactionsTab(dUID, true)}
+            onOpenTx={(route) => {
+              setSelectedRow(null);
+              setTimeout(() => router.push(route as any), 160);
+            }}
+          />
         )}
 
-        {!!detail?.Attachments?.length && <DetailGallery attachments={detail.Attachments} />}
-
-        {(!!d.Notes || !!d.Tags) && (
-          <DetailSection title="NOTES & TAGS">
-            <DetailInfoRow label="Tags" value={d.Tags} />
-            <DetailInfoRow label="Notes" value={d.Notes} divided={!!d.Tags} />
-          </DetailSection>
+        {detailTab === 'statement' && (
+          <CustomerStatementTab
+            data={stmtData}
+            customerName={dName}
+            preset={stmtPreset}
+            loading={stmtLoading}
+            error={stmtError}
+            dateFmt={dateFmt}
+            onSelectPreset={(preset, from, to) => loadStatementTab(dUID, preset, from, to)}
+            onRetry={() => {
+              const range = presetDates(stmtPreset);
+              loadStatementTab(dUID, stmtPreset, range.DateFrom ?? '', range.DateTo ?? '', true);
+            }}
+          />
         )}
       </DetailSheet>
+
+      <ImageCarouselModal
+        visible={carouselOpen}
+        images={carouselImages}
+        title={carouselTitle}
+        intervalMs={3000}
+        onClose={() => setCarouselOpen(false)}
+      />
+
+      <PartyFilterSheet
+        visible={filterOpen}
+        title="Filter Customers"
+        subtitle="Refine by status, balance, type, tags or sort order"
+        mode="customer"
+        value={filterState}
+        customerTypes={filterCustTypes}
+        tags={filterTags}
+        onApply={(next) => {
+          setRows([]);
+          setTotal(0);
+          setLoading(true);
+          setFilterState(next);
+        }}
+        onClose={() => setFilterOpen(false)}
+      />
+
+      <ExportSheet
+        visible={exportOpen}
+        title="Export Customers"
+        subtitle={`Current view: ${statLabels[activeStat]}${debounced ? ` · "${debounced}"` : ''}`}
+        exporting={exporting}
+        onSelect={handleExport}
+        onClose={() => setExportOpen(false)}
+      />
 
       {!!session && (
         <PartyFormSheet
@@ -394,6 +870,7 @@ export default function CustomersScreen() {
           session={session}
           editUID={editUID}
           editData={editData}
+          cloneMode={cloneMode}
           onClose={() => setFormOpen(false)}
           onSaved={() => fetchPage(1, true)}
         />
@@ -403,11 +880,92 @@ export default function CustomersScreen() {
 }
 
 const st = StyleSheet.create({
+  hdrRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  hdrExportBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    borderWidth: 1,
+    borderColor: 'rgba(200, 169, 107, 0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  hdrNewBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: lux.gold,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 12,
+  },
+  hdrNewTxt: { fontFamily: font.bold, fontSize: 13, color: lux.heroMid },
+
+  mainTabWrap: { paddingHorizontal: 16, paddingTop: 10 },
+  mainTabBar: {
+    flexDirection: 'row',
+    gap: 6,
+    backgroundColor: '#E3ECE5',
+    borderRadius: 13,
+    padding: 3,
+  },
+  mainTabPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  mainTabPillOn: { backgroundColor: lux.emerald },
+  mainTabTxt: { fontFamily: font.semi, fontSize: 12.5, color: lux.inkSoft },
+  mainTabTxtOn: { color: '#FFFFFF', fontFamily: font.bold },
+
+  tabBar: {
+    flexDirection: 'row',
+    gap: 6,
+    marginTop: 12,
+    backgroundColor: '#E3ECE5',
+    borderRadius: 12,
+    padding: 3,
+  },
+  tabPill: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 7,
+    borderRadius: 9,
+  },
+  tabPillOn: { backgroundColor: lux.emerald },
+  tabTxt: { fontFamily: font.semi, fontSize: 11.5, color: lux.inkSoft },
+  tabTxtOn: { color: '#FFFFFF' },
+
   card: {
     backgroundColor: lux.white, borderRadius: 17, paddingVertical: 11, paddingHorizontal: 13,
     flexDirection: 'row', alignItems: 'center', gap: 11, borderWidth: 1, borderColor: lux.line, ...luxShadow,
   },
   avatar: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  avatarImgWrap: { width: 40, height: 40, borderRadius: 13, position: 'relative', flexShrink: 0 },
+  avatarImg: { width: 40, height: 40, borderRadius: 13, backgroundColor: '#EDF1EE' },
+  avatarBadge: {
+    position: 'absolute',
+    right: -4,
+    bottom: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    backgroundColor: lux.emerald,
+    borderWidth: 1.5,
+    borderColor: lux.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarBadgeTxt: { fontFamily: font.bold, fontSize: 8.5, color: '#FFFFFF' },
   avatarTxt: { fontSize: 13, fontFamily: font.bold },
   body: { flex: 1, minWidth: 0, gap: 3 },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
@@ -421,6 +979,6 @@ const st = StyleSheet.create({
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   iconAct: { width: 26, height: 26, borderRadius: 8, backgroundColor: lux.sageTint, alignItems: 'center', justifyContent: 'center' },
   bankDiv: { borderTopWidth: 1, borderTopColor: '#EDF1EE', paddingTop: 8, marginTop: 6 },
-  delBtn: { width: 46, height: 46, borderRadius: 13, backgroundColor: lux.redTint, borderWidth: 1, borderColor: '#F4CBD5', alignItems: 'center', justifyContent: 'center' },
-  smIconBtn: { width: 46, height: 46, borderRadius: 13, backgroundColor: lux.white, borderWidth: 1, borderColor: '#C6D4CB', alignItems: 'center', justifyContent: 'center' },
+  delBtn: { width: 40, height: 44, borderRadius: 12, backgroundColor: lux.redTint, borderWidth: 1, borderColor: '#F4CBD5', alignItems: 'center', justifyContent: 'center' },
+  smIconBtn: { width: 40, height: 44, borderRadius: 12, backgroundColor: lux.white, borderWidth: 1, borderColor: '#C6D4CB', alignItems: 'center', justifyContent: 'center' },
 });

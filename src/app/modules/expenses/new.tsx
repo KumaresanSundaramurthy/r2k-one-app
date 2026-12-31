@@ -4,7 +4,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable,
@@ -19,6 +18,7 @@ import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { CalendarSheet, OptionSheet, fmtInvoiceDate, todayYmd } from '@/lib/invoiceKit';
 import { ModuleHeader } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 function cleanDecimal(text: string): string {
@@ -102,7 +102,6 @@ export default function NewExpenseRoute() {
 
   return (
     <View style={st.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
@@ -113,7 +112,7 @@ export default function NewExpenseRoute() {
 
       {loading ? (
         <View style={st.center}>
-          <ActivityIndicator size="large" color={lux.emerald} />
+          <BrandLoader message="Loading records…" />
           <T style={st.loadingTxt}>Loading categories…</T>
         </View>
       ) : loadError ? (

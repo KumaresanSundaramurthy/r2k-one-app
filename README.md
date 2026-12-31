@@ -1,6 +1,6 @@
-# R2K Warehouse (React Native / Expo)
+# R2K One (React Native / Expo)
 
-Native Android companion for the R2K ERP — Warehouse/Stock scope for v1.
+Native Android companion for the R2K ERP (unified mobile app).
 
 Talks directly to the NestJS API (`r2k-enterprises-services`); no PHP in the loop.
 
@@ -52,7 +52,7 @@ eas build -p android                     # AAB  (Play Store)
 ```
 
 The old Play listing is a PWA wrapper (`com.onrender.r2k_stage.twa`); this app
-ships fresh under `com.r2k.warehouse`.
+ships fresh under `com.r2k.one`.
 
 ## Notes / next steps
 

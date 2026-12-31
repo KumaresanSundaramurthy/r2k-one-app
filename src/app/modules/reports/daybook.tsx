@@ -3,7 +3,6 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
@@ -14,6 +13,7 @@ import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { CalendarSheet, addDaysYmd, compactInr, fmtInvoiceDate, todayYmd } from '@/lib/invoiceKit';
 import { ModuleEmptyState, ModuleHeader, StatsRibbon, moduleStyles as ms } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 export default function DayBookScreen() {
@@ -83,7 +83,6 @@ export default function DayBookScreen() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
@@ -128,7 +127,7 @@ export default function DayBookScreen() {
 
       <View style={{ flex: 1, marginTop: 10 }}>
         {loading ? (
-          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+          <View style={ms.center}><BrandLoader message="Loading records…" /></View>
         ) : error ? (
           <View style={ms.center}>
             <T style={ms.errTxt}>{error}</T>

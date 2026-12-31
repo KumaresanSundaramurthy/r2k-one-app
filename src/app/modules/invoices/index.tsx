@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, router, useFocusEffect } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
@@ -22,8 +21,10 @@ import {
   ModuleHeader, SearchFilterRow, StatsRibbon, countAmtRibbonItem,
   moduleStyles as ms,
 } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
+import { CreditNotesTab } from '@/lib/CreditNotesTab';
 import { T } from '@/lib/T';
-import { Skeleton } from '@/lib/ui';
+import { MOD_UID, useModuleAccess } from '@/lib/useModuleAccess';
 
 /* ── Tabs ── */
 type InvoiceTab = 'All' | 'Pending' | 'Paid' | 'Drafts' | 'Cancelled';
@@ -72,6 +73,13 @@ function initialRange(): RangeState {
 
 export default function InvoicesScreen() {
   const { session } = useAuth();
+  const access = useModuleAccess(session, MOD_UID.Invoices);
+  const canCreate = access.canAction('create');
+  const canEdit = access.canAction('edit');
+  const canDelete = access.canAction('delete');
+  const canCreditNotes = access.canTab('creditnotes');
+  const [mainTab, setMainTab] = useState<'invoices' | 'creditnotes'>('invoices');
+  const [cnTotal, setCnTotal] = useState(0);
   const [booted, setBooted] = useState(false);
   const bootedRef = useRef(false);
 
@@ -298,18 +306,38 @@ export default function InvoicesScreen() {
 
   return (
     <View style={st.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
         title="Invoices"
-        subtitle={`${!booted || (loading && rows.length === 0) ? 'Loading…' : `${total} ${total === 1 ? 'bill' : 'bills'}`}  ·  ${range.label}`}
-        actionLabel="New"
+        subtitle={mainTab === 'creditnotes'
+          ? `${cnTotal} credit ${cnTotal === 1 ? 'note' : 'notes'}`
+          : `${!booted || (loading && rows.length === 0) ? 'Loading…' : `${total} ${total === 1 ? 'bill' : 'bills'}`}  ·  ${range.label}`}
+        actionLabel={mainTab === 'invoices' && canCreate ? 'New' : undefined}
         actionIcon="add"
-        onAction={() => router.push('/modules/invoices/new' as any)}
+        onAction={mainTab === 'invoices' && canCreate ? () => router.push('/modules/invoices/new' as any) : undefined}
         actionAccessibilityLabel="New invoice"
       />
 
+      {canCreditNotes && (
+        <View style={st.mainTabWrap}>
+          <View style={st.mainTabBar}>
+            <Pressable onPress={() => setMainTab('invoices')} style={[st.mainTabPill, mainTab === 'invoices' && st.mainTabPillOn]}>
+              <Ionicons name="receipt-outline" size={13.5} color={mainTab === 'invoices' ? '#FFFFFF' : lux.inkSoft} />
+              <T style={[st.mainTabTxt, mainTab === 'invoices' && st.mainTabTxtOn]}>Invoices</T>
+            </Pressable>
+            <Pressable onPress={() => setMainTab('creditnotes')} style={[st.mainTabPill, mainTab === 'creditnotes' && st.mainTabPillOn]}>
+              <Ionicons name="return-down-back-outline" size={13.5} color={mainTab === 'creditnotes' ? '#FFFFFF' : lux.inkSoft} />
+              <T style={[st.mainTabTxt, mainTab === 'creditnotes' && st.mainTabTxtOn]}>Credit Notes</T>
+            </Pressable>
+          </View>
+        </View>
+      )}
+
+      {canCreditNotes && mainTab === 'creditnotes' && session ? (
+        <CreditNotesTab session={session} canEdit={canEdit} canDelete={canDelete} onTotalChange={setCnTotal} />
+      ) : (
+      <>
       <View style={{ flex: 1 }}>
         <View style={st.pad}>
           <SearchFilterRow
@@ -343,7 +371,13 @@ export default function InvoicesScreen() {
             ]}
             activeKey={tab}
             loaded={statsLoaded}
-            onSelect={setTab}
+            onSelect={(next) => {
+              if (next === tab) return;
+              setRows([]);
+              setTotal(0);
+              setLoading(true);
+              setTab(next);
+            }}
             segments={[
               { value: statValues.Paid.amount, color: '#2E8B63' },
               { value: statValues.Pending.amount, color: '#E59B2C' },
@@ -355,21 +389,7 @@ export default function InvoicesScreen() {
         {/* list */}
         <View style={{ flex: 1, marginTop: 12 }}>
           {loading && rows.length === 0 ? (
-            <View style={st.pad}>
-              {[0, 1, 2, 3, 4].map((i) => (
-                <View key={i} style={[st.skCard, i > 0 && { marginTop: 10 }]}>
-                  <Skeleton w={42} h={42} r={14} />
-                  <View style={{ flex: 1, gap: 7, marginLeft: 11 }}>
-                    <Skeleton w="62%" h={12} r={6} />
-                    <Skeleton w="44%" h={9} r={5} />
-                  </View>
-                  <View style={{ alignItems: 'flex-end', gap: 7 }}>
-                    <Skeleton w={64} h={17} r={6} />
-                    <Skeleton w={52} h={16} r={8} />
-                  </View>
-                </View>
-              ))}
-            </View>
+            <View style={ms.center}><BrandLoader size={22} /></View>
           ) : error && rows.length === 0 ? (
             <View style={st.pad}>
               <View style={st.stateCard}>
@@ -511,6 +531,8 @@ export default function InvoicesScreen() {
           ))}
         </View>
       </FilterSheet>
+      </>
+      )}
 
       {/* More Date Ranges Sheet */}
       <OptionSheet
@@ -708,6 +730,18 @@ const fmtIndianAmount = fmtIndian;
 
 const st = StyleSheet.create({
   root: { flex: 1, backgroundColor: app.canvas },
+  mainTabWrap: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 2 },
+  mainTabBar: {
+    flexDirection: 'row', backgroundColor: '#EAF0EC', borderRadius: 13, padding: 3,
+    borderWidth: 1, borderColor: '#D6E0DA',
+  },
+  mainTabPill: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+    height: 36, borderRadius: 10,
+  },
+  mainTabPillOn: { backgroundColor: lux.heroMid },
+  mainTabTxt: { fontFamily: font.bold, fontSize: 12.5, color: lux.inkSoft },
+  mainTabTxtOn: { color: '#FFFFFF' },
   pad: { paddingHorizontal: 16 },
   heroHeader: {
     borderBottomLeftRadius: 26,

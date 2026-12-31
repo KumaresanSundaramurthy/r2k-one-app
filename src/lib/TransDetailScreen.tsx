@@ -8,7 +8,6 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator, Image, Linking, Modal, Pressable, RefreshControl,
@@ -21,6 +20,7 @@ import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { avatarTone, fmtInvoiceDate, fmtQty, initialsOf, inr2 } from '@/lib/invoiceKit';
 import { ModuleHeader, moduleStyles as ms, statusPillTone } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 export type TransDetailConfig = {
@@ -168,7 +168,6 @@ export default function TransDetailScreen({ config }: { config: TransDetailConfi
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
@@ -179,7 +178,7 @@ export default function TransDetailScreen({ config }: { config: TransDetailConfi
       />
 
       {loading ? (
-        <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+        <View style={ms.center}><BrandLoader message="Loading records…" /></View>
       ) : error ? (
         <View style={ms.center}>
           <Ionicons name="cloud-offline-outline" size={28} color={lux.red} />

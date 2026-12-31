@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, Animated, Easing, Image, KeyboardAvoidingView, Platform,
@@ -16,7 +15,22 @@ import {
 } from '@/lib/api';
 import { font, greeting } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
+import { ProcessingOverlay } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+
+const R2K_MARK = require('../../assets/images/r2k-logo/r2k-erp-mark.png');
+
+const RAINBOW_BRAND: { ch: string; color: string }[] = [
+  { ch: 'R', color: '#22C59B' },
+  { ch: '2', color: '#22B8CF' },
+  { ch: 'K', color: '#4C82FB' },
+  { ch: ' ', color: 'transparent' },
+  { ch: 'E', color: '#9C5CFF' },
+  { ch: 'R', color: '#EC4899' },
+  { ch: 'P', color: '#FFA928' },
+];
+
+const RAINBOW_LINE = ['#22C59B', '#22B8CF', '#4C82FB', '#9C5CFF', '#EC4899', '#FFA928'] as const;
 
 type Step = 'user' | 'verify';
 type Method = 'otp' | 'password';
@@ -210,7 +224,6 @@ export default function Login() {
 
   return (
     <View style={st.root}>
-      <StatusBar style="light" />
       <LinearGradient
         colors={[lux.heroTop, lux.heroMid, lux.heroBot]}
         locations={[0, 0.45, 1]}
@@ -236,27 +249,38 @@ export default function Login() {
             <Animated.View style={[st.hero, { opacity: heroFade }]}>
               <View style={st.brandRow}>
                 <View style={st.brandLeft}>
-                  {orgLogo ? (
+                  <View style={st.brandLogoWrap}>
                     <Image
-                      source={{ uri: orgLogo }}
+                      source={R2K_MARK}
                       style={st.brandLogo}
+                      resizeMode="contain"
                       accessibilityLabel="R2K ERP logo"
                     />
-                  ) : (
-                    <View style={st.monogram}>
-                      <T style={st.monogramTxt}>R</T>
-                    </View>
-                  )}
-                  <T style={st.brandName}>R2K ERP</T>
-                </View>
-
-                <View style={st.statusPill}>
-                  <View style={st.statusDot} />
-                  <T style={st.statusTxt}>Online</T>
+                  </View>
+                  <View style={st.brandTextCol}>
+                    <T style={st.brandNameRow} accessibilityLabel="R2K ERP">
+                      {RAINBOW_BRAND.map((item, idx) => (
+                        <T
+                          key={`${item.ch}-${idx}`}
+                          style={[st.brandNameChar, { color: item.color }]}
+                        >
+                          {item.ch}
+                        </T>
+                      ))}
+                    </T>
+                    <T style={st.brandCompany} numberOfLines={1}>
+                      Rishika 2K Enterprises
+                    </T>
+                  </View>
                 </View>
               </View>
 
-              <View style={st.heroDivider} />
+              <LinearGradient
+                colors={[...RAINBOW_LINE]}
+                start={{ x: 0, y: 0.5 }}
+                end={{ x: 1, y: 0.5 }}
+                style={st.heroRainbowRule}
+              />
 
               <View style={st.heroCopy}>
                 <T style={st.greeting}>{greeting()}</T>
@@ -450,6 +474,16 @@ export default function Login() {
           </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <ProcessingOverlay
+        visible={!!busy}
+        message={
+          busy === 'identify' ? 'Checking account…' :
+          busy === 'sendOtp' ? 'Sending OTP…' :
+          busy === 'verifyOtp' ? 'Verifying code…' :
+          'Signing in…'
+        }
+      />
     </View>
   );
 }
@@ -669,9 +703,13 @@ const st = StyleSheet.create({
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
   },
-  brandLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  brandLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
   monogram: {
     width: 40,
     height: 40,
@@ -688,49 +726,53 @@ const st = StyleSheet.create({
     color: '#FFFFFF',
     letterSpacing: -0.2,
   },
-  brandLogo: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
+  brandLogoWrap: {
+    width: 54,
+    height: 54,
+    borderRadius: 14,
     backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: lux.heroBorder,
-  },
-  brandName: {
-    fontFamily: font.bold,
-    fontSize: 17,
-    color: '#FFFFFF',
-    letterSpacing: 0.4,
-  },
-
-  statusPill: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: lux.onlineBg,
-    borderWidth: 1,
-    borderColor: lux.onlineBorder,
+    justifyContent: 'center',
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    elevation: 5,
   },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: lux.onlineDot,
+  brandLogo: {
+    width: 48,
+    height: 48,
   },
-  statusTxt: {
-    fontFamily: font.med,
-    fontSize: 11.5,
-    color: 'rgba(255, 255, 255, 0.85)',
+  brandTextCol: {
+    flex: 1,
+    justifyContent: 'center',
+    gap: 2,
   },
-
-  heroDivider: {
-    height: 1,
-    backgroundColor: lux.heroHairline,
+  brandNameRow: {
+    fontFamily: font.bold,
+    fontSize: 30,
+    lineHeight: 34,
+    letterSpacing: 1.4,
+  },
+  brandNameChar: {
+    fontFamily: font.bold,
+    fontSize: 30,
+    lineHeight: 34,
+    letterSpacing: 1.4,
+  },
+  brandCompany: {
+    fontFamily: font.semi,
+    fontSize: 12.5,
+    lineHeight: 16,
+    letterSpacing: 0.9,
+    color: 'rgba(230, 201, 140, 0.92)',
+  },
+  heroRainbowRule: {
+    height: 2,
+    borderRadius: 2,
+    opacity: 0.72,
     marginTop: 22,
-    marginBottom: 36,
+    marginBottom: 34,
   },
 
   heroCopy: { paddingRight: 16 },

@@ -591,6 +591,45 @@ export function FilterPill({
   );
 }
 
+/** Invoice-style dropdown picker row reused across all FilterSheets. */
+export function FilterPickerRow({
+  icon,
+  value,
+  placeholder,
+  onPress,
+  onClear,
+}: {
+  icon: string;
+  value?: string | null;
+  placeholder: string;
+  onPress: () => void;
+  onClear?: () => void;
+}) {
+  const hasValue = !!value;
+  return (
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [st.fsPickerRow, pressed && { opacity: 0.85 }]}
+      accessibilityRole="button"
+      accessibilityLabel={value || placeholder}
+    >
+      <View style={st.fsPickerIcon}>
+        <Ionicons name={icon as never} size={17} color={lux.emerald} />
+      </View>
+      <T style={[st.fsPickerTxt, !hasValue && { color: lux.inkSoft }]} numberOfLines={1}>
+        {hasValue ? value : placeholder}
+      </T>
+      {hasValue && onClear ? (
+        <Pressable onPress={onClear} hitSlop={10} accessibilityLabel="Clear selection">
+          <Ionicons name="close-circle" size={18} color={lux.inkSoft} />
+        </Pressable>
+      ) : (
+        <Ionicons name="chevron-forward" size={16} color={lux.inkSoft} />
+      )}
+    </Pressable>
+  );
+}
+
 /* ── 6. Reusable Empty State ── */
 export function ModuleEmptyState({
   icon,
@@ -811,6 +850,16 @@ const st = StyleSheet.create({
   fsPillOn: { backgroundColor: lux.sageTint, borderColor: lux.emerald, borderWidth: 1.5 },
   fsPillTxt: { fontFamily: font.semi, fontSize: 12.5, color: lux.inkSoft },
   fsPillTxtOn: { color: lux.emeraldDeep, fontFamily: font.bold },
+  fsPickerRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#DFE5E1',
+    borderRadius: 14, paddingHorizontal: 12, paddingVertical: 11,
+  },
+  fsPickerIcon: {
+    width: 32, height: 32, borderRadius: 10, backgroundColor: '#E6F1EB',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  fsPickerTxt: { flex: 1, fontFamily: font.semi, fontSize: 13.5, color: '#183024' },
   fsFootBand: { backgroundColor: lux.sageBand, borderTopWidth: 1, borderTopColor: lux.sageLine },
   fsFoot: { flexDirection: 'row', gap: 10, paddingHorizontal: 20, paddingTop: 12, paddingBottom: 14 },
   fsResetBtn: { height: 46, paddingHorizontal: 22, borderRadius: 13, backgroundColor: lux.white, borderWidth: 1, borderColor: '#C6D4CB', alignItems: 'center', justifyContent: 'center' },

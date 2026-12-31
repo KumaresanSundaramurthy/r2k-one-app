@@ -1,12 +1,11 @@
 /**
- * App-wide configuration.
- *
- * API_BASE_URL points at the NestJS ERP API. During development the phone and this
- * PC must be on the same Wi-Fi; use the PC's LAN address (not localhost).
- * For a production build, switch to the deployed API URL.
+ * API_BASE_URL is driven by EXPO_PUBLIC_API_URL at build time.
+ * Local dev  → .env.local → http://192.168.1.8:5000/
+ * Staging    → .env.staging (passed via EAS profile env)
+ * Production → .env.production (passed via EAS profile env)
  */
-export const API_BASE_URL = 'http://192.168.1.8:5000/';
-// export const API_BASE_URL = 'https://api.r2kenterprises.com/'; // production
+export const API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL ?? 'http://192.168.1.8:5000/';
 
 export const REQUEST_TIMEOUT_MS = 15000;
 

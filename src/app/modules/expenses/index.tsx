@@ -2,8 +2,7 @@
  * Expenses module screen — built on shared `@/lib/ModuleUI` & `@/lib/appTheme`.
  */
 import { Ionicons } from '@expo/vector-icons';
-import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
+import { Stack, router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
@@ -19,7 +18,10 @@ import {
   ModuleEmptyState, ModuleHeader, SearchFilterRow, StatsRibbon, countAmtRibbonItem,
   moduleStyles as ms, statusPillTone,
 } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
+import { DetailHeroCard, DetailInfoRow, DetailSection, DetailSheet } from '@/lib/DetailSheet';
 import { T } from '@/lib/T';
+import { MOD_UID, useModuleAccess } from '@/lib/useModuleAccess';
 
 type StatusTab = 'All' | 'Pending' | 'Paid' | 'Drafts' | 'Cancelled';
 
@@ -37,6 +39,8 @@ const ROW_LIMIT = 25;
 
 export default function Expenses() {
   const { session } = useAuth();
+  const access = useModuleAccess(session, MOD_UID.Expenses);
+  const canCreate = access.canAction('create');
   const dateFmt: string = session?.GenSettings?.ListDateFormat ?? 'd M Y';
 
   const [tab, setTab] = useState<StatusTab>('All');
@@ -58,6 +62,7 @@ export default function Expenses() {
   const [error, setError] = useState('');
   const [pageNo, setPageNo] = useState(1);
   const [total, setTotal] = useState(0);
+  const [selected, setSelected] = useState<ExpenseRow | null>(null);
   const reqId = useRef(0);
 
   useEffect(() => {
@@ -155,7 +160,12 @@ export default function Expenses() {
     const tone = statusPillTone(statusLabel);
 
     return (
-      <View style={st.card}>
+      <Pressable
+        onPress={() => setSelected(item)}
+        style={({ pressed }) => [st.card, pressed && { opacity: 0.88, transform: [{ scale: 0.992 }] }]}
+        accessibilityRole="button"
+        accessibilityLabel={`${cat} ${docNum}`}
+      >
         <View style={st.iconTile}>
           <Ionicons name="trending-down-outline" size={18} color={lux.red} />
         </View>
@@ -183,19 +193,21 @@ export default function Expenses() {
             </View>
           )}
         </View>
-      </View>
+      </Pressable>
     );
   };
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
         title="Expenses"
         subtitle={`${loading && rows.length === 0 ? 'Loading…' : `${total} ${total === 1 ? 'expense' : 'expenses'}`}  ·  ${rangeLabel}`}
-        badgeIcon="trending-down-outline"
+        actionLabel={canCreate ? 'New' : undefined}
+        actionIcon="add"
+        onAction={canCreate ? () => router.push('/modules/expenses/new' as any) : undefined}
+        badgeIcon={!canCreate ? 'trending-down-outline' : undefined}
       />
 
       <View style={ms.pad}>
@@ -212,7 +224,13 @@ export default function Expenses() {
           items={ribbonItems}
           activeKey={tab}
           loaded={statsLoaded}
-          onSelect={setTab}
+          onSelect={(next) => {
+            if (next === tab) return;
+            setRows([]);
+            setTotal(0);
+            setLoading(true);
+            setTab(next);
+          }}
           segments={[
             { value: statValues.Paid.amount, color: '#2E8B63' },
             { value: statValues.Pending.amount, color: '#E59B2C' },
@@ -223,7 +241,7 @@ export default function Expenses() {
 
       <View style={{ flex: 1, marginTop: 10 }}>
         {loading && rows.length === 0 ? (
-          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+          <View style={ms.center}><BrandLoader size={22} /></View>
         ) : error && rows.length === 0 ? (
           <View style={ms.center}>
             <T style={ms.errTxt}>{error}</T>
@@ -295,6 +313,39 @@ export default function Expenses() {
         onSelect={(key) => { setDraftPreset(key as DatePreset); setDateOpen(false); setTimeout(() => setFilterOpen(true), 120); }}
         onClose={() => { setDateOpen(false); setTimeout(() => setFilterOpen(true), 120); }}
       />
+
+      <DetailSheet
+        visible={!!selected}
+        title={String(selected?.CategoryName ?? 'Expense')}
+        subtitle={String(selected?.ExpenseNumber ?? `#${selected?.ExpenseUID ?? ''}`)}
+        icon="trending-down-outline"
+        onClose={() => setSelected(null)}
+      >
+        {selected && (() => {
+          const stLabel = selected.DocStatus || 'Pending';
+          const tone = statusPillTone(stLabel);
+          return (
+            <>
+              <DetailHeroCard
+                label="EXPENSE AMOUNT"
+                value={`−₹${fmtIndian(Number(selected.NetAmount) || 0)}`}
+                valueColor={lux.red}
+                statusText={stLabel}
+                statusBg={tone.bg}
+                statusFg={tone.fg}
+              />
+              <DetailSection title="EXPENSE DETAILS">
+                <DetailInfoRow icon="grid-outline" label="Category" value={selected.CategoryName} />
+                <DetailInfoRow icon="document-text-outline" label="Expense #" value={selected.ExpenseNumber} divided />
+                <DetailInfoRow icon="calendar-outline" label="Date" value={fmtDate(selected.ExpenseDate, dateFmt)} divided />
+                <DetailInfoRow icon="card-outline" label="Payment Mode" value={(selected as any).PaymentTypeName} divided />
+                <DetailInfoRow icon="barcode-outline" label="Reference" value={(selected as any).ReferenceNo} divided />
+                <DetailInfoRow icon="chatbubble-outline" label="Notes" value={selected.Notes} divided />
+              </DetailSection>
+            </>
+          );
+        })()}
+      </DetailSheet>
     </View>
   );
 }

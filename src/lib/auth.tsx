@@ -8,6 +8,7 @@ import {
   slideSession,
   type Session,
 } from './api';
+import { clearModuleAccessCache } from './useModuleAccess';
 
 type AuthState = {
   ready: boolean;
@@ -56,12 +57,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const establish = useCallback(async (token: string) => {
+    clearModuleAccessCache();
     await saveToken(token);
     const s = await getSession();
     setSession(s);
   }, []);
 
   const signOut = useCallback(async () => {
+    clearModuleAccessCache();
     await clearToken();
     setSession(null);
   }, []);

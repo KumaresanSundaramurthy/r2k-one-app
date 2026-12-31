@@ -1,16 +1,20 @@
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useState } from 'react';
-import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { getKpis, getPendingCounts, getRecentTransactions, getStats, type Kpis, type RecentTx } from '@/lib/api';
+import {
+  getKpis, getOrganisationDetails, getPendingCounts, getRecentTransactions, getStats,
+  type Kpis, type RecentTx,
+} from '@/lib/api';
 import { fmtMoney, fmtNum, font, greeting, lux as baseLux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
+import { ProcessingOverlay } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 import { Pill, Reveal, Skeleton, Tap } from '@/lib/ui';
+import { canViewModule } from '@/lib/useModuleAccess';
 
 /* Inherit shared quiet-luxury tokens from appTheme.ts */
 const lux = {
@@ -53,42 +57,74 @@ const TX_ICON: Record<string, { name: string; bg: string; fg: string }> = {
 export default function Dashboard() {
   const { session } = useAuth();
   const [kpis, setKpis] = useState<Kpis | null>(null);
-  const [, setPending] = useState<Record<string, number> | null>(null);
+  const [pending, setPending] = useState<Record<string, number> | null>(null);
   const [recent, setRecent] = useState<RecentTx[] | null>(null);
   const [stock, setStock] = useState<Record<string, number> | null>(null);
+  const [orgLogo, setOrgLogo] = useState('');
+  const [logoFailed, setLogoFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async (silent = false) => {
     if (!session) return;
     if (!silent) setRefreshing(true);
     try {
-      const [k, p, r, s] = await Promise.all([
+      const [k, p, r, s, orgRes] = await Promise.all([
         getKpis(session).catch(() => null),
         getPendingCounts(session).catch(() => ({})),
         getRecentTransactions(session).catch(() => []),
         getStats(session).catch(() => ({})),
+        getOrganisationDetails(session).catch(() => null),
       ]);
       if (k) setKpis(k);
       if (p) setPending(p);
       if (r) setRecent(r);
       if (s) setStock(s);
+      const rawLogo = String(orgRes?.org?.Logo ?? '').trim();
+      if (rawLogo && /^https?:\/\//i.test(rawLogo)) {
+        setOrgLogo(rawLogo);
+        setLogoFailed(false);
+      } else {
+        setOrgLogo('');
+      }
     } finally {
       setRefreshing(false);
     }
   }, [session]);
 
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useFocusEffect(useCallback(() => {
+    load();
+  }, [load]));
 
   const first = (session?.User.FullName || session?.User.UserName || 'there').split(' ')[0];
+  const orgInitial = ((session?.Org.OrgName || first || 'R').trim()[0] || 'R').toUpperCase();
+  const showOrgLogo = !!orgLogo && !logoFailed;
   const dateStr = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
 
+  const todaySalesTotal = Number(kpis?.TodaySales.total ?? 0);
+  const todaySalesCount = Number(kpis?.TodaySales.count ?? 0);
+  const avgBill = todaySalesCount > 0 ? todaySalesTotal / todaySalesCount : 0;
+
   const m = kpis?.MonthlyComparison;
-  const trend = m && m.last_month > 0 ? ((m.this_month - m.last_month) / m.last_month) * 100 : null;
-  const bars = m ? barHeights(m.this_month, m.last_month) : null;
+  const thisMonth = Number(m?.this_month ?? 0);
+  const lastMonth = Number(m?.last_month ?? 0);
+  const monthDiff = thisMonth - lastMonth;
+  const trend = m && lastMonth > 0 ? (monthDiff / lastMonth) * 100 : null;
+  const monthMax = Math.max(1, thisMonth, lastMonth);
+  const thisMonthPct = Math.round((thisMonth / monthMax) * 100);
+  const lastMonthPct = Math.round((lastMonth / monthMax) * 100);
+
+  const receivable = Number(kpis?.TotalReceivable.total ?? 0);
+  const payable = Number(kpis?.TotalPayable.total ?? 0);
+  const netBalance = receivable - payable;
+  const cashFlowSum = Math.max(1, receivable + payable);
+  const collectShare = receivable + payable > 0 ? Math.round((receivable / cashFlowSum) * 100) : 50;
+  const pendingTotal = pending
+    ? Object.values(pending).reduce((sum, v) => sum + (Number(v) || 0), 0)
+    : null;
+  const lowStockCount = stock ? Number(stock.lowStockCount ?? 0) : null;
 
   return (
     <View style={st.root}>
-      <StatusBar style="dark" />
       <SafeAreaView edges={['top']} style={st.safe}>
         <ScrollView
           showsVerticalScrollIndicator={false}
@@ -115,13 +151,27 @@ export default function Dashboard() {
                   </T>
                 </View>
               </View>
-              <Tap onPress={() => router.push('/me')} haptic={false} style={st.avatar} label="Open account">
-                <T style={st.avatarTxt}>{(first[0] || 'R').toUpperCase()}</T>
+              <Tap
+                onPress={() => router.push('/me')}
+                haptic={false}
+                style={showOrgLogo ? { ...st.avatar, ...st.avatarLogoWrap } : st.avatar}
+                label="Open account"
+              >
+                {showOrgLogo ? (
+                  <Image
+                    source={{ uri: orgLogo }}
+                    style={st.avatarImg}
+                    resizeMode="contain"
+                    onError={() => setLogoFailed(true)}
+                  />
+                ) : (
+                  <T style={st.avatarTxt}>{orgInitial}</T>
+                )}
               </Tap>
             </View>
           </Reveal>
 
-          {/* Hero Card — Deep Forest Emerald Today's Sales */}
+          {/* Hero Card — Clear Today's Sales + Monthly Performance */}
           <Reveal delay={70} style={st.heroWrap}>
             <LinearGradient
               colors={[lux.heroTop, lux.heroMid, lux.heroBot]}
@@ -134,125 +184,202 @@ export default function Dashboard() {
 
               <View style={st.heroTop}>
                 <View style={st.heroTitleCol}>
-                  <T style={st.heroLabel}>Today&apos;s sales</T>
+                  <View style={st.heroEyebrowRow}>
+                    <T style={st.heroLabel}>TODAY&apos;S SALES</T>
+                    <View style={st.heroLiveDot} />
+                    <T style={st.heroDateChip}>{dateStr}</T>
+                  </View>
                   {kpis ? (
-                    <T style={st.heroValue}>₹{fmtMoney(kpis.TodaySales.total)}</T>
+                    <>
+                      <T style={st.heroValue}>₹{fmtMoney(todaySalesTotal)}</T>
+                      <T style={st.heroSubline}>
+                        {todaySalesCount > 0
+                          ? `Avg. bill ₹${fmtMoney(avgBill)} · from ${todaySalesCount} ${todaySalesCount === 1 ? 'invoice' : 'invoices'} today`
+                          : 'No invoices raised yet today'}
+                      </T>
+                    </>
                   ) : (
-                    <Skeleton w={170} h={42} r={10} style={st.heroSkeleton} />
+                    <Skeleton w={180} h={42} r={10} style={st.heroSkeleton} />
                   )}
                 </View>
-                {kpis && (
-                  <View style={st.heroBillPill}>
-                    <T style={st.heroBillTxt}>
-                      {`${kpis.TodaySales.count} ${kpis.TodaySales.count === 1 ? 'bill' : 'bills'}`}
-                    </T>
-                  </View>
-                )}
+
+                <Pressable
+                  onPress={() => router.push('/modules/invoices' as any)}
+                  style={st.heroBillPill}
+                  accessibilityRole="button"
+                  accessibilityLabel="View invoices"
+                >
+                  <T style={st.heroBillTxt}>
+                    {kpis ? `${todaySalesCount} ${todaySalesCount === 1 ? 'Bill' : 'Bills'}` : 'Bills'}
+                  </T>
+                  <Ionicons name="chevron-forward" size={12} color="rgba(255,255,255,0.85)" />
+                </Pressable>
               </View>
 
               <View style={st.heroDivider} />
 
-              {/* Month vs last month comparison bars */}
-              <View style={st.barsRow}>
-                {bars ? (
-                  <>
-                    <Bar
-                      label="This month"
-                      value={`₹${fmtMoney(m!.this_month)}`}
-                      h={bars[0]}
-                      color={lux.emeraldBright}
-                    />
-                    <Bar
-                      label="Last month"
-                      value={`₹${fmtMoney(m!.last_month)}`}
-                      h={bars[1]}
-                      color="rgba(255, 255, 255, 0.22)"
-                      muted
-                    />
-                  </>
-                ) : (
-                  <Skeleton w="100%" h={64} r={12} style={st.heroSkeleton} />
-                )}
-                {trend !== null && (
+              {/* Crystal-clear Monthly Sales Comparison */}
+              <View style={st.monthHeader}>
+                <T style={st.monthTitle}>MONTHLY SALES COMPARISON</T>
+                {trend !== null ? (
                   <View style={[st.trend, trend >= 0 ? st.trendUp : st.trendDown]}>
                     <Ionicons
                       name={trend >= 0 ? 'trending-up' : 'trending-down'}
-                      size={13}
+                      size={12}
                       color={trend >= 0 ? lux.emeraldBright : '#FDA4AF'}
                     />
                     <T style={[st.trendTxt, { color: trend >= 0 ? lux.emeraldBright : '#FDA4AF' }]}>
-                      {Math.abs(trend).toFixed(0)}%
+                      {trend >= 0 ? `Up ${Math.abs(trend).toFixed(0)}%` : `Down ${Math.abs(trend).toFixed(0)}%`}
                     </T>
                   </View>
-                )}
+                ) : null}
               </View>
+
+              {m ? (
+                <View style={st.compareList}>
+                  <CompareBar
+                    label="This month"
+                    value={`₹${fmtMoney(thisMonth)}`}
+                    pct={thisMonth > 0 ? Math.max(6, thisMonthPct) : 0}
+                    color={lux.emeraldBright}
+                  />
+                  <CompareBar
+                    label="Last month"
+                    value={`₹${fmtMoney(lastMonth)}`}
+                    pct={lastMonth > 0 ? Math.max(6, lastMonthPct) : 0}
+                    color="rgba(255, 255, 255, 0.30)"
+                    muted
+                  />
+                  <T style={st.compareInsight}>
+                    {lastMonth === 0 && thisMonth === 0
+                      ? 'Sales will be compared here once invoices are recorded.'
+                      : monthDiff > 0
+                        ? `₹${fmtMoney(monthDiff)} more than last month`
+                        : monthDiff < 0
+                          ? `₹${fmtMoney(Math.abs(monthDiff))} behind last month`
+                          : 'Matching last month’s sales'}
+                  </T>
+                </View>
+              ) : (
+                <Skeleton w="100%" h={64} r={12} style={st.heroSkeleton} />
+              )}
             </LinearGradient>
           </Reveal>
 
-          {/* Business Pulse 2x2 KPI Grid */}
-          <LuxSection title="Business pulse" />
-          <View style={st.grid}>
-            <LuxKpiCard
-              label="Today purchases"
+          {/* Business Pulse — Cash Flow Cockpit + 3 Tappable Live Cards */}
+          <LuxSection title="Business pulse" action="Reports" onAction={() => router.push('/modules/reports' as any)} />
+
+          <View style={st.cashCard}>
+            <View style={st.cashRow}>
+              <Pressable onPress={() => router.push('/modules/customers' as any)} style={st.cashSide}>
+                <View style={st.cashLabelRow}>
+                  <View style={[st.cashDot, { backgroundColor: lux.emerald }]} />
+                  <T style={st.cashLabel}>To collect</T>
+                </View>
+                <T style={[st.cashAmt, { color: lux.emerald }]} numberOfLines={1}>
+                  {kpis ? `₹${fmtMoney(receivable)}` : '—'}
+                </T>
+                <T style={st.cashSub}>Customers owe you</T>
+              </Pressable>
+
+              <View style={st.cashDividerV} />
+
+              <Pressable onPress={() => router.push('/modules/vendors' as any)} style={[st.cashSide, st.cashSideRight]}>
+                <View style={st.cashLabelRowRight}>
+                  <T style={st.cashLabel}>To pay</T>
+                  <View style={[st.cashDot, { backgroundColor: lux.amber }]} />
+                </View>
+                <T style={[st.cashAmt, { color: lux.amber }]} numberOfLines={1}>
+                  {kpis ? `₹${fmtMoney(payable)}` : '—'}
+                </T>
+                <T style={st.cashSub}>You owe suppliers</T>
+              </Pressable>
+            </View>
+
+            {/* Proportional visual split bar */}
+            <View style={st.splitTrack}>
+              <View style={[st.splitCollect, { width: `${collectShare}%` }]} />
+              <View style={st.splitPay} />
+            </View>
+
+            <View style={st.cashFoot}>
+              <View style={[st.netPill, netBalance >= 0 ? st.netPillPos : st.netPillNeg]}>
+                <Ionicons
+                  name={netBalance >= 0 ? 'trending-up-outline' : 'trending-down-outline'}
+                  size={13}
+                  color={netBalance >= 0 ? lux.emerald : lux.amber}
+                />
+                <T style={[st.netPillTxt, { color: netBalance >= 0 ? lux.emerald : lux.amber }]}>
+                  {kpis
+                    ? netBalance >= 0
+                      ? `Net +₹${fmtMoney(netBalance)} in your favour`
+                      : `Net ₹${fmtMoney(Math.abs(netBalance))} to settle`
+                    : 'Calculating cash position…'}
+                </T>
+              </View>
+            </View>
+          </View>
+
+          {/* 3-Column Tappable Mini Pulse */}
+          <View style={st.pulseRow}>
+            <MiniPulseCard
+              label="Today buy"
               icon="cart-outline"
               tint={lux.slateTint}
               fg={lux.slate}
-              value={kpis ? `₹${fmtMoney(kpis.TodayPurchases.total)}` : '—'}
-              sub={kpis ? `${kpis.TodayPurchases.count} entries` : undefined}
+              value={kpis ? `₹${fmtMoney(Number(kpis.TodayPurchases.total ?? 0))}` : '—'}
+              sub={kpis ? `${kpis.TodayPurchases.count} bills` : 'loading'}
+              onPress={() => router.push('/modules/purchase' as any)}
             />
-            <LuxKpiCard
-              label="To collect"
-              icon="arrow-down-circle-outline"
-              tint={lux.emeraldTint}
-              fg={lux.emerald}
-              value={kpis ? `₹${fmtMoney(Number(kpis.TotalReceivable.total ?? 0))}` : '—'}
-              sub="receivable"
-            />
-            <LuxKpiCard
-              label="To pay"
-              icon="arrow-up-circle-outline"
-              tint={lux.amberTint}
-              fg={lux.amber}
-              value={kpis ? `₹${fmtMoney(Number(kpis.TotalPayable.total ?? 0))}` : '—'}
-              sub="payable"
-            />
-            <LuxKpiCard
+            <MiniPulseCard
               label="Low stock"
               icon="alert-circle-outline"
-              tint={lux.redTint}
-              fg={lux.red}
-              value={stock ? fmtNum(stock.lowStockCount ?? 0) : '—'}
-              sub="items to reorder"
+              tint={lowStockCount && lowStockCount > 0 ? lux.redTint : lux.emeraldTint}
+              fg={lowStockCount && lowStockCount > 0 ? lux.red : lux.emerald}
+              value={lowStockCount !== null ? fmtNum(lowStockCount) : '—'}
+              sub={lowStockCount && lowStockCount > 0 ? 'reorder' : 'all healthy'}
+              onPress={() => router.push('/modules/products' as any)}
+            />
+            <MiniPulseCard
+              label="Pending"
+              icon="time-outline"
+              tint={pendingTotal && pendingTotal > 0 ? lux.amberTint : lux.surfaceSoft}
+              fg={pendingTotal && pendingTotal > 0 ? lux.amber : lux.inkMuted}
+              value={pendingTotal !== null ? fmtNum(pendingTotal) : '—'}
+              sub="open docs"
+              onPress={() => router.push('/modules/invoices' as any)}
             />
           </View>
 
-          {/* Quick Actions */}
-          <LuxSection title="Quick actions" />
-          <Reveal delay={90}>
-            <View style={st.actions}>
-              <QuickAction
-                icon="pricetag-outline"
-                label="Products"
-                tint={lux.emeraldTint}
-                fg={lux.emerald}
-                onPress={() => router.push('/modules/products' as any)}
-              />
-              <QuickAction
-                icon="swap-vertical-outline"
-                label="Movements"
-                tint={lux.slateTint}
-                fg={lux.slate}
-                onPress={() => router.push('/moves')}
-              />
-              <QuickAction
-                icon="search-outline"
-                label="Find item"
-                tint={lux.tealTint}
-                fg={lux.teal}
-                onPress={() => router.push('/modules/products' as any)}
-              />
-            </View>
-          </Reveal>
+          {/* Quick Actions — Full-Width Role-Aware Strip */}
+          {(() => {
+            const qaItems = [
+              { key: 'products', icon: 'pricetag-outline', label: 'Products', tint: lux.emeraldTint, fg: lux.emerald, perm: ['products', 'inventory'], href: '/modules/products' },
+              { key: 'moves', icon: 'swap-vertical-outline', label: 'Moves', tint: lux.slateTint, fg: lux.slate, perm: ['stockmovements', 'inventory', 'products'], href: '/moves' },
+              { key: 'customers', icon: 'people-outline', label: 'Customers', tint: lux.tealTint, fg: lux.teal, perm: ['customers'], href: '/modules/customers' },
+              { key: 'payments', icon: 'card-outline', label: 'Payments', tint: lux.amberTint, fg: lux.amber, perm: ['payments'], href: '/modules/payments' },
+            ].filter((q) => canViewModule(session, q.perm));
+            if (qaItems.length === 0) return null;
+            return (
+              <>
+                <LuxSection title="Quick actions" />
+                <Reveal delay={90}>
+                  <View style={st.actions}>
+                    {qaItems.map((q) => (
+                      <QuickAction
+                        key={q.key}
+                        icon={q.icon}
+                        label={q.label}
+                        tint={q.tint}
+                        fg={q.fg}
+                        onPress={() => router.push(q.href as any)}
+                      />
+                    ))}
+                  </View>
+                </Reveal>
+              </>
+            );
+          })()}
 
           {/* Recent Transactions */}
           <LuxSection title="Jump back in" action="View all" onAction={() => router.push('/moves')} />
@@ -298,6 +425,7 @@ export default function Dashboard() {
           <T style={st.footer}>Rishika 2K Enterprises · {session?.Org.OrgName || 'R2K ERP'}</T>
         </ScrollView>
       </SafeAreaView>
+      <ProcessingOverlay visible={refreshing && !kpis && !recent} message="Loading dashboard…" />
     </View>
   );
 }
@@ -318,58 +446,62 @@ function LuxSection({ title, action, onAction }: { title: string; action?: strin
   );
 }
 
-function LuxKpiCard({
-  label, icon, tint, fg, value, sub,
+function CompareBar({
+  label, value, pct, color, muted,
+}: {
+  label: string;
+  value: string;
+  pct: number;
+  color: string;
+  muted?: boolean;
+}) {
+  return (
+    <View style={st.cmpRow}>
+      <T style={[st.cmpLbl, muted && st.cmpLblMuted]}>{label}</T>
+      <View style={st.cmpTrack}>
+        <View style={[st.cmpFill, { width: `${pct}%`, backgroundColor: color }]} />
+      </View>
+      <T style={[st.cmpVal, muted && st.cmpValMuted]}>{value}</T>
+    </View>
+  );
+}
+
+function MiniPulseCard({
+  label, icon, tint, fg, value, sub, onPress,
 }: {
   label: string;
   icon: string;
   tint: string;
   fg: string;
   value: string;
-  sub?: string;
+  sub: string;
+  onPress: () => void;
 }) {
   return (
-    <View style={st.kpiCard}>
-      <View style={st.kpiTop}>
-        <View style={[st.kpiIcon, { backgroundColor: tint }]}>
-          <Ionicons name={icon as never} size={17} color={fg} />
-        </View>
-        <T style={st.kpiLabel} numberOfLines={1}>{label}</T>
+    <Pressable onPress={onPress} style={({ pressed }) => [st.pulseCard, pressed && { opacity: 0.85 }]}>
+      <View style={[st.pulseIcon, { backgroundColor: tint }]}>
+        <Ionicons name={icon as never} size={15} color={fg} />
       </View>
-      <T style={st.kpiValue} numberOfLines={1}>{value}</T>
-      {sub ? <T style={st.kpiSub} numberOfLines={1}>{sub}</T> : null}
-    </View>
-  );
-}
-
-/* Two proportional bars for this vs last month */
-function barHeights(a: number, b: number): [number, number] {
-  const max = Math.max(1, a, b);
-  return [Math.max(0.16, a / max), Math.max(0.16, b / max)];
-}
-
-function Bar({ label, value, h, color, muted }: { label: string; value: string; h: number; color: string; muted?: boolean }) {
-  return (
-    <View style={st.barCol}>
-      <View style={st.barTrack}>
-        <View style={[st.barFill, { height: `${Math.round(h * 100)}%`, backgroundColor: color }]} />
-      </View>
-      <T style={[st.barVal, muted && st.barValMuted]}>{value}</T>
-      <T style={st.barLbl}>{label}</T>
-    </View>
+      <T style={st.pulseLbl} numberOfLines={1}>{label}</T>
+      <T style={st.pulseVal} numberOfLines={1} adjustsFontSizeToFit>{value}</T>
+      <T style={st.pulseSub} numberOfLines={1}>{sub}</T>
+    </Pressable>
   );
 }
 
 function QuickAction({ icon, label, tint, fg, onPress }: { icon: string; label: string; tint: string; fg: string; onPress: () => void }) {
   return (
-    <Tap onPress={onPress} style={st.qaWrap} label={label}>
-      <View style={st.qa}>
-        <View style={[st.qaIcon, { backgroundColor: tint }]}>
-          <Ionicons name={icon as never} size={17} color={fg} />
-        </View>
-        <T style={st.qaLbl} numberOfLines={1}>{label}</T>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [st.qaWrap, st.qa, pressed && { opacity: 0.84, transform: [{ scale: 0.96 }] }]}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+    >
+      <View style={[st.qaIcon, { backgroundColor: tint }]}>
+        <Ionicons name={icon as never} size={19} color={fg} />
       </View>
-    </Tap>
+      <T style={st.qaLbl} numberOfLines={1} adjustsFontSizeToFit>{label}</T>
+    </Pressable>
   );
 }
 
@@ -387,15 +519,25 @@ const st = StyleSheet.create({
   date: { fontFamily: font.med, fontSize: 12, color: lux.inkMuted },
 
   avatar: {
-    width: 44,
-    height: 44,
+    width: 46,
+    height: 46,
     borderRadius: 14,
     backgroundColor: lux.emerald,
     borderWidth: 1,
     borderColor: lux.gold,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
     ...cardShadow,
+  },
+  avatarLogoWrap: {
+    backgroundColor: '#FFFFFF',
+    borderColor: lux.line,
+    padding: 4,
+  },
+  avatarImg: {
+    width: '100%',
+    height: '100%',
   },
   avatarTxt: { color: '#FFFFFF', fontSize: 20, fontFamily: font.serif },
 
@@ -417,53 +559,60 @@ const st = StyleSheet.create({
     borderRadius: 90,
     backgroundColor: 'rgba(16, 130, 82, 0.20)',
   },
-  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 },
+  heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 },
   heroTitleCol: { flex: 1, minWidth: 0 },
-  heroLabel: { fontFamily: font.semi, fontSize: 11, letterSpacing: 1.0, textTransform: 'uppercase', color: lux.gold },
-  heroValue: { fontFamily: font.serif, fontSize: 42, lineHeight: 46, color: '#FFFFFF', letterSpacing: -1, marginTop: 5 },
+  heroEyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  heroLabel: { fontFamily: font.semi, fontSize: 10.5, letterSpacing: 1.1, textTransform: 'uppercase', color: lux.gold },
+  heroLiveDot: { width: 4, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.38)' },
+  heroDateChip: { fontFamily: font.med, fontSize: 11, color: 'rgba(255,255,255,0.62)' },
+  heroValue: { fontFamily: font.serif, fontSize: 40, lineHeight: 44, color: '#FFFFFF', letterSpacing: -0.9, marginTop: 6 },
+  heroSubline: { fontFamily: font.med, fontSize: 11.5, color: 'rgba(255,255,255,0.68)', marginTop: 3 },
   heroSkeleton: { marginTop: 6, opacity: 0.22 },
   heroBillPill: {
-    paddingHorizontal: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 999,
-    backgroundColor: 'rgba(255, 255, 255, 0.10)',
+    backgroundColor: 'rgba(255, 255, 255, 0.11)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.16)',
+    borderColor: 'rgba(255, 255, 255, 0.18)',
   },
-  heroBillTxt: { fontFamily: font.semi, fontSize: 11.5, color: 'rgba(255, 255, 255, 0.90)' },
+  heroBillTxt: { fontFamily: font.semi, fontSize: 11.5, color: 'rgba(255, 255, 255, 0.92)' },
 
-  heroDivider: { height: 1, backgroundColor: 'rgba(255, 255, 255, 0.09)', marginVertical: 18 },
+  heroDivider: { height: 1, backgroundColor: 'rgba(255, 255, 255, 0.10)', marginTop: 16, marginBottom: 14 },
 
-  barsRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
-  barCol: { flex: 1 },
-  barTrack: { height: 54, justifyContent: 'flex-end', borderRadius: 7, overflow: 'hidden', backgroundColor: 'rgba(255, 255, 255, 0.05)' },
-  barFill: { borderRadius: 7 },
-  barVal: { fontFamily: font.bold, fontSize: 12.5, color: '#FFFFFF', marginTop: 7 },
-  barValMuted: { color: 'rgba(255, 255, 255, 0.72)' },
-  barLbl: { fontFamily: font.med, fontSize: 10.5, color: 'rgba(255, 255, 255, 0.56)', marginTop: 1 },
+  monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  monthTitle: { fontFamily: font.semi, fontSize: 10, letterSpacing: 0.9, color: 'rgba(255,255,255,0.58)' },
+  compareList: { gap: 8 },
+  cmpRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  cmpLbl: { width: 68, fontFamily: font.semi, fontSize: 11.5, color: '#FFFFFF' },
+  cmpLblMuted: { color: 'rgba(255,255,255,0.65)', fontFamily: font.med },
+  cmpTrack: { flex: 1, height: 8, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.09)', overflow: 'hidden' },
+  cmpFill: { height: '100%', borderRadius: 6 },
+  cmpVal: { minWidth: 74, textAlign: 'right', fontFamily: font.bold, fontSize: 12, color: '#FFFFFF' },
+  cmpValMuted: { color: 'rgba(255,255,255,0.72)', fontFamily: font.med },
+  compareInsight: { fontFamily: font.med, fontSize: 11, color: 'rgba(200, 169, 107, 0.92)', marginTop: 2 },
   trend: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: 10,
-    marginBottom: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
     borderWidth: 1,
   },
-  trendUp: { backgroundColor: 'rgba(52, 211, 153, 0.14)', borderColor: 'rgba(52, 211, 153, 0.25)' },
-  trendDown: { backgroundColor: 'rgba(253, 164, 175, 0.14)', borderColor: 'rgba(253, 164, 175, 0.25)' },
-  trendTxt: { fontFamily: font.bold, fontSize: 12 },
+  trendUp: { backgroundColor: 'rgba(52, 211, 153, 0.14)', borderColor: 'rgba(52, 211, 153, 0.28)' },
+  trendDown: { backgroundColor: 'rgba(253, 164, 175, 0.14)', borderColor: 'rgba(253, 164, 175, 0.28)' },
+  trendTxt: { fontFamily: font.bold, fontSize: 11 },
 
-  secRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 11 },
+  secRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22, marginBottom: 10 },
   secTitle: { fontFamily: font.bold, fontSize: 15.5, color: lux.ink, letterSpacing: -0.2 },
   secActionBtn: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   secAction: { fontFamily: font.semi, fontSize: 12.5, color: lux.emerald },
 
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 11 },
-  kpiCard: {
-    width: '48.2%',
-    flexGrow: 1,
+  cashCard: {
     backgroundColor: lux.white,
     borderRadius: 18,
     borderWidth: 1,
@@ -471,28 +620,73 @@ const st = StyleSheet.create({
     padding: 14,
     ...cardShadow,
   },
-  kpiTop: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 12 },
-  kpiIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  kpiLabel: { flex: 1, fontFamily: font.semi, fontSize: 11.5, color: lux.inkSoft },
-  kpiValue: { fontFamily: font.serif, fontSize: 27, lineHeight: 31, color: lux.ink, letterSpacing: -0.4 },
-  kpiSub: { fontFamily: font.med, fontSize: 11, color: lux.inkMuted, marginTop: 3 },
+  cashRow: { flexDirection: 'row', alignItems: 'center' },
+  cashSide: { flex: 1, minWidth: 0 },
+  cashSideRight: { alignItems: 'flex-end' },
+  cashLabelRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cashLabelRowRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cashDot: { width: 7, height: 7, borderRadius: 3.5 },
+  cashLabel: { fontFamily: font.semi, fontSize: 11.5, color: lux.inkSoft },
+  cashAmt: { fontFamily: font.serif, fontSize: 24, lineHeight: 28, letterSpacing: -0.4, marginTop: 3 },
+  cashSub: { fontFamily: font.med, fontSize: 10.5, color: lux.inkMuted, marginTop: 1 },
+  cashDividerV: { width: 1, height: 44, backgroundColor: lux.line, marginHorizontal: 14 },
+
+  splitTrack: {
+    flexDirection: 'row',
+    height: 7,
+    borderRadius: 6,
+    overflow: 'hidden',
+    backgroundColor: lux.amberTint,
+    marginTop: 12,
+  },
+  splitCollect: { backgroundColor: lux.emerald, height: '100%' },
+  splitPay: { flex: 1, backgroundColor: lux.amber, height: '100%', opacity: 0.72 },
+
+  cashFoot: { marginTop: 10, alignItems: 'flex-start' },
+  netPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  netPillPos: { backgroundColor: lux.emeraldTint },
+  netPillNeg: { backgroundColor: lux.amberTint },
+  netPillTxt: { fontFamily: font.semi, fontSize: 11 },
+
+  pulseRow: { flexDirection: 'row', gap: 9, marginTop: 10 },
+  pulseCard: {
+    flex: 1,
+    minWidth: 0,
+    backgroundColor: lux.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: lux.line,
+    padding: 11,
+    ...cardShadow,
+  },
+  pulseIcon: { width: 28, height: 28, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginBottom: 7 },
+  pulseLbl: { fontFamily: font.semi, fontSize: 10.5, color: lux.inkMuted },
+  pulseVal: { fontFamily: font.serif, fontSize: 20, lineHeight: 24, color: lux.ink, marginTop: 1 },
+  pulseSub: { fontFamily: font.med, fontSize: 10, color: lux.inkFaint, marginTop: 1 },
 
   actions: { flexDirection: 'row', gap: 9 },
   qaWrap: { flex: 1, minWidth: 0 },
   qa: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
+    gap: 7,
     backgroundColor: lux.white,
-    borderRadius: 14,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: lux.line,
-    paddingHorizontal: 10,
-    paddingVertical: 11,
+    paddingHorizontal: 6,
+    paddingVertical: 12,
     ...cardShadow,
   },
-  qaIcon: { width: 31, height: 31, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  qaLbl: { fontFamily: font.semi, fontSize: 12, color: lux.ink, flexShrink: 1 },
+  qaIcon: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  qaLbl: { fontFamily: font.semi, fontSize: 11.5, color: lux.ink, textAlign: 'center' },
 
   recentCard: {
     backgroundColor: lux.white,

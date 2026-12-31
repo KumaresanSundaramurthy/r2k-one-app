@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
@@ -16,7 +15,6 @@ const TYPES = [
 export default function DataImportSettings() {
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
       <ModuleHeader title="Data Import" subtitle="Bulk Excel & CSV migration" backFallback="/me" badgeIcon="cloud-upload-outline" />
 

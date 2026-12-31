@@ -1,7 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View,
@@ -19,6 +18,7 @@ import {
   fmtRate, gstCodeForState, initialsOf, inr2, inrSmart, payChipLabel, previewInvoiceNumber, relativeDay, round2,
   todayYmd,
 } from '@/lib/invoiceKit';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { ModuleHeader } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
 
@@ -494,7 +494,6 @@ export function InvoiceFormScreen({ transUID = 0 }: { transUID?: number }) {
 
   return (
     <View style={st.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
@@ -507,8 +506,7 @@ export function InvoiceFormScreen({ transUID = 0 }: { transUID?: number }) {
 
         {loading ? (
           <View style={st.center}>
-            <ActivityIndicator color={app.coral} />
-            <T style={st.centerTxt}>Loading invoice…</T>
+            <BrandLoader message="Loading invoice…" />
           </View>
         ) : loadError ? (
           <View style={st.center}>

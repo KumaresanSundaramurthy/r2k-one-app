@@ -3,7 +3,6 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
@@ -19,6 +18,8 @@ import {
   ModuleEmptyState, ModuleHeader, SearchFilterRow, StatsRibbon, StatsRibbonItem,
   moduleStyles as ms,
 } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
+import { DetailHeroCard, DetailInfoRow, DetailSection, DetailSheet } from '@/lib/DetailSheet';
 import { T } from '@/lib/T';
 
 type PayTab = 'All' | 'In' | 'Out' | 'Cash' | 'Bank';
@@ -53,6 +54,7 @@ export default function Payments() {
   const [error, setError] = useState('');
   const [pageNo, setPageNo] = useState(1);
   const [total, setTotal] = useState(0);
+  const [selected, setSelected] = useState<PaymentRow | null>(null);
   const reqId = useRef(0);
 
   useEffect(() => {
@@ -131,7 +133,12 @@ export default function Payments() {
     const amt = Number(item.Amount) || 0;
 
     return (
-      <View style={st.card}>
+      <Pressable
+        onPress={() => setSelected(item)}
+        style={({ pressed }) => [st.card, pressed && { opacity: 0.88, transform: [{ scale: 0.992 }] }]}
+        accessibilityRole="button"
+        accessibilityLabel={`${party} ${payNum}`}
+      >
         <View style={[st.avatar, { backgroundColor: av.bg }]}>
           <T style={[st.avatarTxt, { color: av.fg }]}>{initialsOf(party)}</T>
         </View>
@@ -164,13 +171,12 @@ export default function Payments() {
             {!!linked && <T style={st.linkedTxt} numberOfLines={1}>{linked}</T>}
           </View>
         </View>
-      </View>
+      </Pressable>
     );
   };
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
@@ -193,7 +199,14 @@ export default function Payments() {
           items={ribbonItems}
           activeKey={tab}
           loaded={statsLoaded}
-          onSelect={(k) => { if (k === 'All' || k === 'In' || k === 'Out') setTab(k); }}
+          onSelect={(k) => {
+            if ((k === 'All' || k === 'In' || k === 'Out') && k !== tab) {
+              setRows([]);
+              setTotal(0);
+              setLoading(true);
+              setTab(k);
+            }
+          }}
           segments={[
             { value: totalIn, color: '#2E8B63' },
             { value: totalOut, color: '#E11D48' },
@@ -203,7 +216,7 @@ export default function Payments() {
 
       <View style={{ flex: 1, marginTop: 10 }}>
         {loading && rows.length === 0 ? (
-          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+          <View style={ms.center}><BrandLoader size={22} /></View>
         ) : error && rows.length === 0 ? (
           <View style={ms.center}>
             <T style={ms.errTxt}>{error}</T>
@@ -279,6 +292,40 @@ export default function Payments() {
         onSelect={(key) => { setDraftPreset(key as DatePreset); setDateOpen(false); setTimeout(() => setFilterOpen(true), 120); }}
         onClose={() => { setDateOpen(false); setTimeout(() => setFilterOpen(true), 120); }}
       />
+
+      <DetailSheet
+        visible={!!selected}
+        title={String(selected?.PaymentUniqueNumber ?? `PAY-${selected?.PaymentUID ?? ''}`)}
+        subtitle={String(selected?.PartyName ?? '').trim() || 'Payment Details'}
+        icon="card-outline"
+        onClose={() => setSelected(null)}
+      >
+        {selected && (() => {
+          const isOut = String(selected.Direction ?? '').toLowerCase() === 'out' || String(selected.PartyType ?? '').toUpperCase() === 'S' || String(selected.PartyType ?? '').toUpperCase() === 'V';
+          const cancelled = Number(selected.IsCancelled ?? 0) === 1;
+          return (
+            <>
+              <DetailHeroCard
+                label={isOut ? 'AMOUNT PAID OUT' : 'AMOUNT RECEIVED'}
+                value={`${isOut ? '−' : '+'}₹${fmtIndian(Number(selected.Amount) || 0)}`}
+                valueColor={cancelled ? lux.inkMuted : (isOut ? lux.red : lux.emeraldDeep)}
+                statusText={cancelled ? 'Cancelled' : (isOut ? 'Paid Out' : 'Received')}
+                statusBg={cancelled ? '#F1F3F2' : (isOut ? lux.redTint : lux.sageTint)}
+                statusFg={cancelled ? lux.inkMuted : (isOut ? lux.red : lux.emeraldDeep)}
+              />
+              <DetailSection title="PAYMENT DETAILS">
+                <DetailInfoRow icon="person-outline" label="Party" value={selected.PartyName} />
+                <DetailInfoRow icon="card-outline" label="Payment Mode" value={selected.PaymentTypeName} divided />
+                <DetailInfoRow icon="business-outline" label="Bank / Account" value={selected.BankName} divided />
+                <DetailInfoRow icon="document-text-outline" label="Linked Doc" value={selected.TransNumber} divided />
+                <DetailInfoRow icon="calendar-outline" label="Date" value={fmtDate(String(selected.PaymentDate ?? ''), dateFmt)} divided />
+                <DetailInfoRow icon="barcode-outline" label="Reference" value={(selected as any).ReferenceNo} divided />
+                <DetailInfoRow icon="chatbubble-outline" label="Notes" value={(selected as any).Notes} divided />
+              </DetailSection>
+            </>
+          );
+        })()}
+      </DetailSheet>
     </View>
   );
 }

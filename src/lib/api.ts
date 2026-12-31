@@ -24,6 +24,7 @@ export const setOnUnauthorized = (fn: () => void) => { onUnauthorized = fn; };
  * fails the startup session check and the app shows the login screen.
  */
 let accessToken: string | null = null;
+export const getAccessToken = (): string | null => accessToken;
 export const loadToken = async (): Promise<string | null> => {
   accessToken = await getItem(TOKEN_KEY);
   return accessToken;
@@ -88,13 +89,72 @@ async function request(path: string, opts: { method?: string; query?: Record<str
   return json;
 }
 
+export type LocalUploadFile = {
+  uri: string;
+  name: string;
+  mime: string;
+  size?: number;
+};
+
+/** Multipart POST helper (lets RN/browser assign the multipart boundary automatically). */
+async function requestMultipart(path: string, formData: FormData): Promise<ApiResult> {
+  const url = API_BASE_URL.replace(/\/+$/, '') + '/' + path.replace(/^\/+/, '');
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(REQUEST_TIMEOUT_MS, 45000));
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'X-R2K-Client': 'app',
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      },
+      body: formData,
+      signal: controller.signal,
+    });
+  } catch (e: any) {
+    clearTimeout(timer);
+    throw new ApiError(
+      e?.name === 'AbortError' ? 'Upload timed out. Check your connection.' : 'Cannot reach the server. Is the API running?',
+    );
+  }
+  clearTimeout(timer);
+
+  let json: ApiResult = {};
+  try { json = await res.json(); } catch { /* non-JSON body */ }
+  if (res.status === 401) {
+    const expired = !!json.tokenExpired || !!json.sessionExpired;
+    if (expired) onUnauthorized();
+    throw new ApiError(json.message || json.Message || 'Session expired. Please sign in again.', 401, expired);
+  }
+  if (!res.ok) throw new ApiError(json.message || json.Message || `Request failed (${res.status})`, res.status);
+  if (json.Error) throw new ApiError(json.Message || 'Something went wrong.', res.status);
+  return json;
+}
+
 /* -- Auth -- */
+
+export type RoleSubMenuItem = {
+  MainMenuUID?: number | string;
+  SubMenuUID?: number | string;
+  ModuleUID?: number | string | null;
+  SubMenuName?: string | null;
+  UrlPath?: string | null;
+  ControllerName?: string | null;
+  CanView?: number | string;
+};
+
+export type RoleActionEntry = { code: string; label?: string; enabled: number };
 
 export type Session = {
   User: { UserUID: number; RoleUID: number; UserName: string; FullName: string; EmailAddress: string; RoleName: string };
   Org: { OrgUID: number; OrgName: string; OrgToken: string; BranchUID: number; BranchName: string };
   Subscription: { PlanName: string; Status: string; EndDate: string } | null;
   GenSettings: Record<string, any>;
+  RoleMenus?: Array<Record<string, any>>;
+  RoleSubMenus?: RoleSubMenuItem[];
+  RoleTabs?: Record<string, Record<string, number>>;
+  RoleActions?: Record<string, RoleActionEntry[]>;
 };
 
 export type IdentifiedUser = {
@@ -692,6 +752,59 @@ export async function deleteInvoice(
   return request('api/invoices/deleteInvoice', { body: { ...ctx(session), ...body } });
 }
 
+export async function getInvoicePdfBase64(session: Session, transUID: number, paperSize = 'A4') {
+  const r = await request('api/invoices/getInvoicePdfBase64', {
+    body: { orgId: session.Org.OrgUID, TransUID: transUID, PaperSize: paperSize },
+  });
+  return {
+    base64: String(r.Base64 ?? ''),
+    filename: String(r.Filename ?? `Invoice_${transUID}.pdf`),
+    size: Number(r.Size ?? 0),
+  };
+}
+
+export async function getInvoicePaymentAttachments(session: Session, transUID: number) {
+  const r = await request('api/invoices/getPaymentAttachments', {
+    query: { orgId: session.Org.OrgUID, TransUID: transUID },
+  });
+  return Array.isArray(r.Attachments) ? (r.Attachments as Array<Record<string, any>>) : [];
+}
+
+export async function getCreditNotesList(
+  session: Session,
+  pageNo = 1,
+  status = 'All',
+  search = '',
+  rowLimit = 25,
+) {
+  const r = await request('api/invoices/getCreditNotesList', {
+    query: {
+      orgId: session.Org.OrgUID,
+      PageNo: pageNo,
+      RowLimit: rowLimit,
+      ...(status && status !== 'All' ? { Status: status } : {}),
+      ...(search.trim() ? { Search: search.trim() } : {}),
+    },
+  });
+  return {
+    rows: (r.Data ?? []) as Array<Record<string, any>>,
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+  };
+}
+
+export async function cancelCreditNote(session: Session, creditNoteUID: number, notes = '') {
+  return request('api/invoices/cancelCreditNote', {
+    body: { ...ctx(session), CreditNoteUID: creditNoteUID, Notes: notes },
+  });
+}
+
+export async function deleteCreditNote(session: Session, creditNoteUID: number) {
+  return request('api/invoices/deleteCreditNote', {
+    body: { ...ctx(session), CreditNoteUID: creditNoteUID },
+  });
+}
+
 /* ── Vendor picker & shared Transaction Forms (Quotations, Purchases, Expenses) ── */
 
 export async function searchVendors(session: Session, term: string): Promise<InvoiceCustomer[]> {
@@ -790,10 +903,33 @@ export type CustomerListRow = {
   CreditLimit?: number | string;
   IsActive?: number | string;
   Image?: string | null;
+  PrimaryImageUrl?: string | null;
+  AttachmentsJson?: string | null;
 };
 
-export async function getCustomersPage(session: Session, pageNo: number, search = '', rowLimit = 25) {
-  const filter = search.trim() ? { SearchAllData: search.trim() } : {};
+export type CustomerListFilter = {
+  SearchAllData?: string;
+  IsActive?: number;
+  BalanceType?: 'Debit' | 'Credit';
+  Tags?: string[];
+  CustomerTypeUIDs?: number[];
+  UpdatedByUIDs?: number[];
+  NameSorting?: number;
+  AreaSorting?: number;
+  BalanceSorting?: number;
+};
+
+export async function getCustomersPage(
+  session: Session,
+  pageNo: number,
+  search = '',
+  rowLimit = 25,
+  extraFilter: Omit<CustomerListFilter, 'SearchAllData'> = {},
+) {
+  const filter: CustomerListFilter = {
+    ...extraFilter,
+    ...(search.trim() ? { SearchAllData: search.trim() } : {}),
+  };
   const r = await request(`api/customers/getCustomersPageDetails/${pageNo}`, {
     query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: filter },
   });
@@ -802,6 +938,89 @@ export async function getCustomersPage(session: Session, pageNo: number, search 
     total: Number(r.TotalCount ?? 0),
     pageNo: Number(r.PageNo ?? pageNo),
   };
+}
+
+/* ── Global Location Lookups (session-cached; NestJS serves DB/Upstash cache) ── */
+export type CountryItem = { id: number; name: string; iso2: string; phonecode: string; emoji?: string };
+export type StateItem = { id: number; name: string; iso2: string };
+export type CityItem = { id: number; name: string };
+
+let _countriesCache: CountryItem[] | null = null;
+const _statesCache: Record<string, StateItem[]> = {};
+const _citiesCache: Record<string, CityItem[]> = {};
+
+export async function getCountries(): Promise<CountryItem[]> {
+  if (_countriesCache?.length) return _countriesCache;
+  const r = await request('api/globally/getCountryInfo');
+  const list = Array.isArray(r.Data) ? r.Data : [];
+  _countriesCache = list.map((c: Record<string, any>) => ({
+    id: Number(c.id ?? 0),
+    name: String(c.name ?? ''),
+    iso2: String(c.iso2 ?? '').toUpperCase(),
+    phonecode: String(c.phonecode ?? ''),
+    emoji: String(c.emoji ?? ''),
+  }));
+  return _countriesCache;
+}
+
+export async function getStatesOfCountry(countryISO2: string): Promise<StateItem[]> {
+  const iso2 = countryISO2.trim().toUpperCase();
+  if (!iso2) return [];
+  if (_statesCache[iso2]?.length) return _statesCache[iso2];
+  const r = await request('api/globally/getStateofCountry', { query: { CountryCode: iso2 } });
+  const list = Array.isArray(r.Data) ? r.Data : [];
+  _statesCache[iso2] = list.map((s: Record<string, any>) => ({
+    id: Number(s.id ?? 0),
+    name: String(s.name ?? ''),
+    iso2: String(s.iso2 ?? '').toUpperCase(),
+  }));
+  return _statesCache[iso2];
+}
+
+export async function getCitiesOfState(countryISO2: string, stateISO2: string): Promise<CityItem[]> {
+  const c = countryISO2.trim().toUpperCase();
+  const s = stateISO2.trim().toUpperCase();
+  if (!c || !s) return [];
+  const key = `${c}-${s}`;
+  if (_citiesCache[key]?.length) return _citiesCache[key];
+  const r = await request('api/globally/getCitiesOfState', { query: { CountryISO2: c, StateISO2: s } });
+  const list = Array.isArray(r.Data) ? r.Data : [];
+  _citiesCache[key] = list.map((ct: Record<string, any>) => ({
+    id: Number(ct.id ?? 0),
+    name: String(ct.name ?? ''),
+  }));
+  return _citiesCache[key];
+}
+
+export type GstinDetails = {
+  GSTIN: string;
+  LegalName?: string;
+  TradeName?: string;
+  Status?: string;
+  PAN?: string;
+  StateName?: string;
+  City?: string;
+  Pincode?: string;
+  AddressLine1?: string;
+  AddressLine2?: string;
+  GstinPoints?: number;
+};
+
+export async function fetchGstinDetails(session: Session, gstin: string): Promise<GstinDetails> {
+  const r = await request('api/globally/fetchGstinDetails', {
+    query: { orgId: session.Org.OrgUID, gstin: gstin.trim().toUpperCase() },
+  });
+  return ((r.Data ?? r) as GstinDetails);
+}
+
+export async function getCustomerTypes(): Promise<Array<{ CustomerTypeUID: number; TypeName: string; IsDefault: number }>> {
+  const r = await request('api/customers/getCustomerTypes');
+  const list = Array.isArray(r.Data) ? r.Data : [];
+  return list.map((it: Record<string, any>) => ({
+    CustomerTypeUID: Number(it.CustomerTypeUID ?? 0),
+    TypeName: String(it.TypeName ?? ''),
+    IsDefault: Number(it.IsDefault ?? 0),
+  }));
 }
 
 export async function getCustomerStats(session: Session): Promise<Record<string, number>> {
@@ -825,10 +1044,21 @@ export type VendorListRow = {
   ClosingBalanceType?: string | null;
   IsActive?: number | string;
   Image?: string | null;
+  PrimaryImageUrl?: string | null;
+  AttachmentsJson?: string | null;
 };
 
-export async function getVendorsPage(session: Session, pageNo: number, search = '', rowLimit = 25) {
-  const filter = search.trim() ? { SearchAllData: search.trim() } : {};
+export async function getVendorsPage(
+  session: Session,
+  pageNo: number,
+  search = '',
+  rowLimit = 25,
+  extraFilter: Omit<CustomerListFilter, 'SearchAllData'> = {},
+) {
+  const filter: CustomerListFilter = {
+    ...extraFilter,
+    ...(search.trim() ? { SearchAllData: search.trim() } : {}),
+  };
   const r = await request(`api/vendors/getVendorsPageDetails/${pageNo}`, {
     query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: filter },
   });
@@ -980,6 +1210,29 @@ export async function getCustomerDetail(session: Session, customerUID: number): 
   };
 }
 
+export async function getCustomerProfileTab(
+  session: Session,
+  customerUID: number,
+  tab: 'overview' | 'transactions' | 'statement' | 'notes',
+): Promise<Record<string, any>> {
+  const r = await request(`api/customers/getCustomerProfileTab/${customerUID}/${tab}`, {
+    query: { orgId: session.Org.OrgUID },
+  });
+  return (r.Data ?? {}) as Record<string, any>;
+}
+
+export async function getCustomerStatementTab(
+  session: Session,
+  customerUID: number,
+  fromDate: string,
+  toDate: string,
+): Promise<Record<string, any>> {
+  const r = await request('api/customers/getCustomerStatementTab', {
+    body: { ...ctx(session), CustomerUID: customerUID, FromDate: fromDate, ToDate: toDate },
+  });
+  return (r.Data ?? {}) as Record<string, any>;
+}
+
 export async function getVendorDetail(session: Session, vendorUID: number): Promise<PartyDetailData> {
   const r = await request(`api/vendors/getVendorForModal/${vendorUID}`, {
     query: { orgId: session.Org.OrgUID },
@@ -991,6 +1244,29 @@ export async function getVendorDetail(session: Session, vendorUID: number): Prom
     ShippingAddr: (r.ShippingAddr ?? null) as Record<string, any> | null,
     Attachments: (r.Attachments ?? []) as Array<Record<string, any>>,
   };
+}
+
+export async function getVendorProfileTab(
+  session: Session,
+  vendorUID: number,
+  tab: 'overview' | 'transactions' | 'statement' | 'notes',
+): Promise<Record<string, any>> {
+  const r = await request(`api/vendors/getVendorProfileTab/${vendorUID}/${tab}`, {
+    query: { orgId: session.Org.OrgUID },
+  });
+  return (r.Data ?? {}) as Record<string, any>;
+}
+
+export async function getVendorStatementTab(
+  session: Session,
+  vendorUID: number,
+  fromDate: string,
+  toDate: string,
+): Promise<Record<string, any>> {
+  const r = await request('api/vendors/getVendorStatementTab', {
+    query: { orgId: session.Org.OrgUID, VendorUID: vendorUID, FromDate: fromDate, ToDate: toDate },
+  });
+  return (r.Data ?? {}) as Record<string, any>;
 }
 
 export type ProductDetailData = {
@@ -1146,12 +1422,108 @@ export async function getDriveItems(session: Session, parentUID = 0) {
 
 /* ── Master CRUD: Customers, Vendors, Products ── */
 
-export async function saveCustomer(session: Session, payload: Record<string, unknown>, customerUID?: number) {
+function appendFormPayload(fd: FormData, obj: Record<string, unknown>) {
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === undefined || v === null) continue;
+    if (Array.isArray(v)) {
+      if (v.length === 0) continue;
+      if (k === 'Tags' || k === 'CCEmails' || k === 'delBankData') {
+        v.forEach((item) => fd.append(`${k}[]`, String(item)));
+      } else {
+        fd.append(k, JSON.stringify(v));
+      }
+    } else if (typeof v === 'object') {
+      fd.append(k, JSON.stringify(v));
+    } else {
+      fd.append(k, String(v));
+    }
+  }
+}
+
+export async function saveCustomer(
+  session: Session,
+  payload: Record<string, unknown>,
+  customerUID?: number,
+  files?: LocalUploadFile[],
+) {
   const isEdit = !!(customerUID && customerUID > 0);
   const path = isEdit ? 'api/customers/updateCustomerData' : 'api/customers/addCustomerData';
-  return request(path, {
-    body: { ...ctx(session), ...(isEdit ? { CustomerUID: customerUID } : {}), ...payload },
+  const full = { ...ctx(session), ...(isEdit ? { CustomerUID: customerUID } : {}), ...payload };
+  if (files && files.length > 0) {
+    const fd = new FormData();
+    appendFormPayload(fd, full);
+    for (const f of files) {
+      fd.append('CustAttachFiles[]', { uri: f.uri, name: f.name, type: f.mime } as any);
+    }
+    return requestMultipart(path, fd);
+  }
+  return request(path, { body: full });
+}
+
+export async function getNextCustomerNumber(session: Session): Promise<string> {
+  const r = await request('api/customers/getNextCustomerNumber', { query: { orgId: session.Org.OrgUID } });
+  return String(r.CustomerNumber ?? '').trim();
+}
+
+export async function getNextVendorNumber(session: Session): Promise<string> {
+  const r = await request('api/vendors/getNextVendorNumber', { query: { orgId: session.Org.OrgUID } });
+  return String(r.VendorNumber ?? '').trim();
+}
+
+export async function getCustomerTags(session: Session): Promise<string[]> {
+  const r = await request('api/customers/getCustomerTags', { query: { orgId: session.Org.OrgUID } });
+  const raw = Array.isArray(r.Data) ? r.Data : (Array.isArray(r.Tags) ? r.Tags : []);
+  return raw.map((t: any) => (typeof t === 'string' ? t : String(t?.Tag ?? t?.Name ?? ''))).filter(Boolean);
+}
+
+export async function getGroupsForDropdown(
+  session: Session,
+): Promise<Array<{ GroupUID: number; GroupName: string; GroupCode?: string | null; GroupType?: string | null }>> {
+  const r = await request('api/customers/getGroupsForDropdown', { query: { orgId: session.Org.OrgUID } });
+  const raw = Array.isArray(r.Data) ? r.Data : [];
+  return raw.map((g: any) => ({
+    GroupUID: Number(g?.GroupUID ?? 0),
+    GroupName: String(g?.GroupName ?? ''),
+    GroupCode: g?.GroupCode ?? null,
+    GroupType: g?.GroupType ?? null,
+  })).filter((g) => g.GroupUID > 0 && g.GroupName);
+}
+
+/* ── Role Module Actions & Tabs (matches CI3 MY_Controller::_loadRoleModuleActions / _loadRoleTabs) ── */
+export async function getRoleModuleActions(
+  session: Session,
+  moduleUID: number,
+): Promise<Record<string, number>> {
+  const roleUID = Number(session.User.RoleUID ?? 0);
+  if (!roleUID || !moduleUID) return {};
+  const r = await request('api/roles/getModuleActions', {
+    query: { orgId: session.Org.OrgUID, RoleUID: roleUID, ModuleUID: moduleUID },
   });
+  const rows = Array.isArray(r.Data) ? r.Data : [];
+  const map: Record<string, number> = {};
+  for (const row of rows) {
+    const code = String(row?.ActionCode ?? '').trim().toLowerCase();
+    if (code) map[code] = Number(row?.IsEnabled ?? 0);
+  }
+  return map;
+}
+
+export async function getRoleTabs(
+  session: Session,
+  moduleUID: number,
+): Promise<Record<string, number>> {
+  const roleUID = Number(session.User.RoleUID ?? 0);
+  if (!roleUID || !moduleUID) return {};
+  const r = await request('api/roles/getRoleTabs', {
+    query: { orgId: session.Org.OrgUID, RoleUID: roleUID, ModuleUID: moduleUID },
+  });
+  const rows = Array.isArray(r.Data) ? r.Data : [];
+  const map: Record<string, number> = {};
+  for (const row of rows) {
+    const key = String(row?.TabKey ?? '').trim().toLowerCase();
+    if (key) map[key] = Number(row?.CanView ?? 0);
+  }
+  return map;
 }
 
 export async function deleteCustomer(session: Session, customerUID: number) {
@@ -1160,17 +1532,192 @@ export async function deleteCustomer(session: Session, customerUID: number) {
   });
 }
 
-export async function saveVendor(session: Session, payload: Record<string, unknown>, vendorUID?: number) {
+export async function toggleCustomerStatus(session: Session, customerUID: number, isActive: 0 | 1) {
+  return request('api/customers/toggleCustomerStatus', {
+    body: { ...ctx(session), CustomerUID: customerUID, IsActive: isActive },
+  });
+}
+
+/* ── Customer Groups ── */
+export type CustomerGroupRow = {
+  GroupUID: number | string;
+  GroupCode?: string | null;
+  GroupName: string;
+  GroupType?: string | null;
+  ContactPerson?: string | null;
+  Mobile?: string | null;
+  Email?: string | null;
+  IsActive?: number | string;
+  MemberCount?: number | string;
+  PrimaryName?: string | null;
+  TotalReceivable?: number | string;
+  TotalPayable?: number | string;
+};
+
+export type CustomerGroupMember = {
+  CustomerUID: number | string;
+  Name: string;
+  Area?: string | null;
+  MobileNumber?: string | null;
+  IsGroupPrimary?: number | string;
+  Balance?: number | string;
+  BalanceType?: string | null;
+};
+
+export type CustomerGroupDetail = {
+  Data: Record<string, any>;
+  Members: CustomerGroupMember[];
+  Overview: { MemberCount?: number; TotalReceivable?: number; TotalPayable?: number } | null;
+};
+
+export async function getGroupsPage(
+  session: Session,
+  pageNo: number,
+  search = '',
+  rowLimit = 25,
+  extraFilter: { IsActive?: number; GroupType?: string[] } = {},
+) {
+  const filter = {
+    ...extraFilter,
+    ...(search.trim() ? { SearchAllData: search.trim() } : {}),
+  };
+  const r = await request(`api/customers/getGroupsData/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: filter },
+  });
+  return {
+    rows: (r.Data ?? []) as CustomerGroupRow[],
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+    stats: (r.Stats ?? {}) as Record<string, number>,
+  };
+}
+
+export async function getGroupDetail(session: Session, groupUID: number): Promise<CustomerGroupDetail> {
+  const r = await request(`api/customers/getGroupDetail/${groupUID}`, {
+    query: { orgId: session.Org.OrgUID },
+  });
+  return {
+    Data: (r.Data ?? {}) as Record<string, any>,
+    Members: (r.Members ?? []) as CustomerGroupMember[],
+    Overview: (r.Overview ?? null) as CustomerGroupDetail['Overview'],
+  };
+}
+
+export async function getGroupTypes(): Promise<string[]> {
+  const r = await request('api/customers/getGroupTypes');
+  const raw = Array.isArray(r.Data) ? r.Data : [];
+  return raw.map((it: any) => (typeof it === 'string' ? it : String(it?.TypeName ?? it?.Name ?? it ?? ''))).filter(Boolean);
+}
+
+export async function saveGroup(session: Session, payload: Record<string, unknown>, groupUID?: number) {
+  const isEdit = !!(groupUID && groupUID > 0);
+  const path = isEdit ? 'api/customers/updateGroupData' : 'api/customers/addGroupData';
+  return request(path, {
+    body: { ...ctx(session), ...(isEdit ? { GroupUID: groupUID } : {}), ...payload },
+  });
+}
+
+export async function deleteGroup(session: Session, groupUID: number) {
+  return request('api/customers/deleteGroup', {
+    body: { ...ctx(session), GroupUID: groupUID },
+  });
+}
+
+export async function toggleGroupStatus(session: Session, groupUID: number, isActive: 0 | 1) {
+  return request('api/customers/toggleGroupStatus', {
+    query: { ...ctx(session), GroupUID: groupUID, IsActive: isActive },
+  });
+}
+
+/* ── Vendor Groups ── */
+export async function getVendorGroupsPage(
+  session: Session,
+  pageNo: number,
+  search = '',
+  rowLimit = 25,
+  extraFilter: { IsActive?: number; GroupType?: string[] } = {},
+) {
+  const filter = {
+    ...extraFilter,
+    ...(search.trim() ? { SearchAllData: search.trim() } : {}),
+  };
+  const r = await request(`api/vendors/getGroupsData/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: filter },
+  });
+  return {
+    rows: (r.Data ?? []) as CustomerGroupRow[],
+    total: Number(r.TotalCount ?? 0),
+    pageNo: Number(r.PageNo ?? pageNo),
+    stats: (r.Stats ?? {}) as Record<string, number>,
+  };
+}
+
+export async function getVendorGroupDetail(session: Session, groupUID: number): Promise<CustomerGroupDetail> {
+  const r = await request(`api/vendors/getGroupDetail/${groupUID}`, {
+    query: { orgId: session.Org.OrgUID },
+  });
+  return {
+    Data: (r.Data ?? {}) as Record<string, any>,
+    Members: (r.Members ?? []) as CustomerGroupMember[],
+    Overview: (r.Overview ?? null) as CustomerGroupDetail['Overview'],
+  };
+}
+
+export async function getVendorGroupTypes(): Promise<string[]> {
+  const r = await request('api/vendors/getGroupTypes');
+  const raw = Array.isArray(r.Data) ? r.Data : [];
+  return raw.map((it: any) => (typeof it === 'string' ? it : String(it?.TypeName ?? it?.Name ?? it ?? ''))).filter(Boolean);
+}
+
+export async function saveVendorGroup(session: Session, payload: Record<string, unknown>, groupUID?: number) {
+  const isEdit = !!(groupUID && groupUID > 0);
+  const path = isEdit ? 'api/vendors/updateGroupData' : 'api/vendors/addGroupData';
+  return request(path, {
+    body: { ...ctx(session), ...(isEdit ? { GroupUID: groupUID } : {}), ...payload },
+  });
+}
+
+export async function deleteVendorGroup(session: Session, groupUID: number) {
+  return request('api/vendors/deleteGroup', {
+    body: { ...ctx(session), GroupUID: groupUID },
+  });
+}
+
+export async function toggleVendorGroupStatus(session: Session, groupUID: number, isActive: 0 | 1) {
+  return request('api/vendors/toggleGroupStatus', {
+    body: { ...ctx(session), GroupUID: groupUID, IsActive: isActive },
+  });
+}
+
+export async function saveVendor(
+  session: Session,
+  payload: Record<string, unknown>,
+  vendorUID?: number,
+  files?: LocalUploadFile[],
+) {
   const isEdit = !!(vendorUID && vendorUID > 0);
   const path = isEdit ? 'api/vendors/updateVendorData' : 'api/vendors/addVendorData';
-  return request(path, {
-    body: { ...ctx(session), ...(isEdit ? { VendorUID: vendorUID } : {}), ...payload },
-  });
+  const full = { ...ctx(session), ...(isEdit ? { VendorUID: vendorUID } : {}), ...payload };
+  if (files && files.length > 0) {
+    const fd = new FormData();
+    appendFormPayload(fd, full);
+    for (const f of files) {
+      fd.append('VendAttachFiles[]', { uri: f.uri, name: f.name, type: f.mime } as any);
+    }
+    return requestMultipart(path, fd);
+  }
+  return request(path, { body: full });
 }
 
 export async function deleteVendor(session: Session, vendorUID: number) {
   return request('api/vendors/deleteVendorData', {
     body: { ...ctx(session), VendorUID: vendorUID },
+  });
+}
+
+export async function toggleVendorStatus(session: Session, vendorUID: number, isActive: 0 | 1) {
+  return request('api/vendors/toggleVendorStatus', {
+    body: { ...ctx(session), VendorUID: vendorUID, IsActive: isActive },
   });
 }
 
@@ -1200,11 +1747,39 @@ export async function getProductDropdowns(session: Session): Promise<ProductDrop
   };
 }
 
-export async function saveProduct(session: Session, payload: Record<string, unknown>, productUID?: number) {
+export async function getProductProfileTab(
+  session: Session,
+  productUID: number,
+  tab: 'overview' | 'transactions' | 'stock' | 'history',
+): Promise<ApiResult> {
+  return request(`api/products/getProductProfileTab/${productUID}/${tab}`, {
+    query: { orgId: session.Org.OrgUID },
+  });
+}
+
+export async function saveProduct(
+  session: Session,
+  payload: Record<string, unknown>,
+  productUID?: number,
+  files?: LocalUploadFile[],
+) {
   const isEdit = !!(productUID && productUID > 0);
   const path = isEdit ? 'api/products/updateProductData' : 'api/products/addProductData';
-  return request(path, {
-    body: { ...ctx(session), ...(isEdit ? { ProductUID: productUID } : {}), ...payload },
+  const full = { ...ctx(session), ...(isEdit ? { ProductUID: productUID } : {}), ...payload };
+  if (files && files.length > 0) {
+    const fd = new FormData();
+    appendFormPayload(fd, full);
+    for (const f of files) {
+      fd.append('ProdAttachFiles[]', { uri: f.uri, name: f.name, type: f.mime } as any);
+    }
+    return requestMultipart(path, fd);
+  }
+  return request(path, { body: full });
+}
+
+export async function toggleProductStatus(session: Session, productUID: number, isActive: 0 | 1) {
+  return request('api/products/toggleProductStatus', {
+    body: { ...ctx(session), ProductUID: productUID, IsActive: isActive },
   });
 }
 
@@ -1212,4 +1787,188 @@ export async function deleteProduct(session: Session, productUID: number) {
   return request('api/products/deleteProductDetails', {
     body: { ...ctx(session), ProductUID: productUID },
   });
+}
+
+/* ── Product Sub-Tabs: Groups (Combos), Price Lists, Categories, Brands, Sizes ── */
+
+export async function getProductEntityAttachments(
+  session: Session,
+  entityType: 'Product' | 'Category' | 'Brand',
+  entityUID: number,
+): Promise<Array<Record<string, any>>> {
+  const r = await request('api/products/getAttachments', {
+    query: { orgId: session.Org.OrgUID, EntityType: entityType, EntityUID: entityUID },
+  });
+  return Array.isArray(r.Attachments) ? r.Attachments : [];
+}
+
+/* 1. Groups (Combos) */
+export async function getProductGroupsPage(
+  session: Session,
+  pageNo: number,
+  search = '',
+  rowLimit = 25,
+  extraFilter: Record<string, unknown> = {},
+) {
+  const filter = { ...extraFilter, ...(search.trim() ? { SearchAllData: search.trim() } : {}) };
+  const r = await request(`api/products/getGroupList/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: filter },
+  });
+  return { rows: (r.Data ?? []) as Array<Record<string, any>>, total: Number(r.TotalCount ?? 0), pageNo: Number(r.PageNo ?? pageNo) };
+}
+
+export async function getComboDetail(session: Session, comboUID: number) {
+  const r = await request('api/products/retrieveComboDetails', {
+    query: { orgId: session.Org.OrgUID, ComboUID: comboUID },
+  });
+  return { Data: (r.Data ?? {}) as Record<string, any>, Components: (r.Components ?? []) as Array<Record<string, any>> };
+}
+
+export async function searchItemsForBOM(session: Session, search = '') {
+  const r = await request('api/products/getItemsForBOM', {
+    query: { orgId: session.Org.OrgUID, ...(search.trim() ? { search: search.trim() } : {}) },
+  });
+  return Array.isArray(r.Items) ? (r.Items as Array<Record<string, any>>) : [];
+}
+
+export async function saveComboItem(session: Session, payload: Record<string, unknown>, comboUID?: number) {
+  const isEdit = !!(comboUID && comboUID > 0);
+  const path = isEdit ? 'api/products/editComboItem' : 'api/products/addComboItem';
+  return request(path, { body: { ...ctx(session), ...(isEdit ? { ComboUID: comboUID } : {}), ...payload } });
+}
+
+/* 2. Price Lists */
+export async function getProductPriceListsPage(
+  session: Session,
+  pageNo: number,
+  search = '',
+  rowLimit = 25,
+  extraFilter: Record<string, unknown> = {},
+) {
+  const filter = { ...extraFilter, ...(search.trim() ? { SearchAllData: search.trim() } : {}) };
+  const r = await request(`api/products/getPriceListData/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: filter },
+  });
+  return { rows: (r.Data ?? []) as Array<Record<string, any>>, total: Number(r.TotalCount ?? 0), pageNo: Number(r.PageNo ?? pageNo) };
+}
+
+export async function getPriceListForEdit(session: Session, uid: number) {
+  const r = await request('api/products/getPriceListForEdit', {
+    query: { orgId: session.Org.OrgUID, uid },
+  });
+  return (r.Data ?? r) as Record<string, any>;
+}
+
+export async function savePriceList(session: Session, payload: Record<string, unknown>) {
+  return request('api/products/savePriceList', { body: { ...ctx(session), ...payload } });
+}
+
+export async function deletePriceList(session: Session, priceListUID: number) {
+  return request('api/products/deletePriceList', { body: { ...ctx(session), PriceListUID: priceListUID } });
+}
+
+/* 3. Categories */
+export async function getCategoriesPage(
+  session: Session,
+  pageNo: number,
+  search = '',
+  rowLimit = 25,
+  extraFilter: Record<string, unknown> = {},
+) {
+  const filter = { ...extraFilter, ...(search.trim() ? { SearchAllData: search.trim() } : {}) };
+  const r = await request(`api/products/getCategoryList/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: filter },
+  });
+  return { rows: (r.Data ?? []) as Array<Record<string, any>>, total: Number(r.TotalCount ?? 0), pageNo: Number(r.PageNo ?? pageNo) };
+}
+
+export async function getProductsByCategory(session: Session, categoryUID: number) {
+  const r = await request('api/products/getProductsByCategory', {
+    query: { orgId: session.Org.OrgUID, CategoryUID: categoryUID },
+  });
+  return Array.isArray(r.Products) ? (r.Products as Array<Record<string, any>>) : [];
+}
+
+export async function saveCategory(
+  session: Session,
+  payload: Record<string, unknown>,
+  categoryUID?: number,
+  files?: LocalUploadFile[],
+) {
+  const isEdit = !!(categoryUID && categoryUID > 0);
+  const path = isEdit ? 'api/products/updateCategoryDetails' : 'api/products/addCategoryDetails';
+  const full = { ...ctx(session), ...(isEdit ? { CategoryUID: categoryUID } : {}), ...payload };
+  if (files && files.length > 0) {
+    const fd = new FormData();
+    appendFormPayload(fd, full);
+    for (const f of files) fd.append('CatgAttachFiles[]', { uri: f.uri, name: f.name, type: f.mime } as any);
+    return requestMultipart(path, fd);
+  }
+  return request(path, { body: full });
+}
+
+export async function deleteCategory(session: Session, categoryUID: number) {
+  return request('api/products/deleteCategoryDetails', { body: { ...ctx(session), CategoryUID: categoryUID } });
+}
+
+/* 4. Brands */
+export async function getBrandsPage(
+  session: Session,
+  pageNo: number,
+  search = '',
+  rowLimit = 25,
+  extraFilter: Record<string, unknown> = {},
+) {
+  const filter = { ...extraFilter, ...(search.trim() ? { SearchAllData: search.trim() } : {}) };
+  const r = await request(`api/products/getBrandList/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: filter },
+  });
+  return { rows: (r.Data ?? []) as Array<Record<string, any>>, total: Number(r.TotalCount ?? 0), pageNo: Number(r.PageNo ?? pageNo) };
+}
+
+export async function saveBrand(
+  session: Session,
+  payload: Record<string, unknown>,
+  brandUID?: number,
+  files?: LocalUploadFile[],
+) {
+  const isEdit = !!(brandUID && brandUID > 0);
+  const path = isEdit ? 'api/products/updateBrandDetails' : 'api/products/addBrandDetails';
+  const full = { ...ctx(session), ...(isEdit ? { BrandUID: brandUID } : {}), ...payload };
+  if (files && files.length > 0) {
+    const fd = new FormData();
+    appendFormPayload(fd, full);
+    for (const f of files) fd.append('BrandAttachFiles[]', { uri: f.uri, name: f.name, type: f.mime } as any);
+    return requestMultipart(path, fd);
+  }
+  return request(path, { body: full });
+}
+
+export async function deleteBrand(session: Session, brandUID: number) {
+  return request('api/products/deleteBrandDetails', { body: { ...ctx(session), BrandUID: brandUID } });
+}
+
+/* 5. Sizes */
+export async function getSizesPage(
+  session: Session,
+  pageNo: number,
+  search = '',
+  rowLimit = 25,
+  extraFilter: Record<string, unknown> = {},
+) {
+  const filter = { ...extraFilter, ...(search.trim() ? { SearchAllData: search.trim() } : {}) };
+  const r = await request(`api/products/getSizeList/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, Filter: filter },
+  });
+  return { rows: (r.Data ?? []) as Array<Record<string, any>>, total: Number(r.TotalCount ?? 0), pageNo: Number(r.PageNo ?? pageNo) };
+}
+
+export async function saveSize(session: Session, payload: Record<string, unknown>, sizeUID?: number) {
+  const isEdit = !!(sizeUID && sizeUID > 0);
+  const path = isEdit ? 'api/products/updateSizeDetails' : 'api/products/addSizeDetails';
+  return request(path, { body: { ...ctx(session), ...(isEdit ? { SizeUID: sizeUID } : {}), ...payload } });
+}
+
+export async function deleteSize(session: Session, sizeUID: number) {
+  return request('api/products/deleteSizeDetails', { body: { ...ctx(session), SizeUID: sizeUID } });
 }

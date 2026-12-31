@@ -1,12 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
-import { router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
+import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { getOrganisationDetails } from '@/lib/api';
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { T } from '@/lib/T';
@@ -46,12 +46,36 @@ const OTHER_ITEMS: MenuItem[] = [
 export default function Me() {
   const { session, signOut } = useAuth();
   const [busy, setBusy] = useState(false);
+  const [orgLogo, setOrgLogo] = useState('');
+  const [logoFailed, setLogoFailed] = useState(false);
+
+  const loadOrgLogo = useCallback(async () => {
+    if (!session) return;
+    try {
+      const res = await getOrganisationDetails(session);
+      const rawLogo = String(res?.org?.Logo ?? '').trim();
+      if (rawLogo && /^https?:\/\//i.test(rawLogo)) {
+        setOrgLogo(rawLogo);
+        setLogoFailed(false);
+      } else {
+        setOrgLogo('');
+      }
+    } catch {
+      /* keep initials avatar fallback */
+    }
+  }, [session]);
+
+  useFocusEffect(useCallback(() => {
+    loadOrgLogo();
+  }, [loadOrgLogo]));
+
   if (!session) return null;
 
   const { User, Org, GenSettings, Subscription } = session;
   const displayName = User.FullName || User.UserName || 'Owner';
   const initials = (Org.OrgName || displayName)
     .split(' ').map((w) => w[0]).filter(Boolean).join('').slice(0, 2).toUpperCase();
+  const showOrgLogo = !!orgLogo && !logoFailed;
 
   const money = String(GenSettings?.CurrenySymbol ?? '₹');
   const dateFmt = String(GenSettings?.ListDateFormat ?? 'd M Y');
@@ -71,8 +95,6 @@ export default function Me() {
 
   return (
     <View style={st.root}>
-      <StatusBar style="light" />
-
       {/* Deep Forest-Emerald Organisation Banner */}
       <LinearGradient
         colors={[lux.heroTop, lux.heroMid, lux.heroBot]}
@@ -99,8 +121,17 @@ export default function Me() {
                 </T>
               </View>
             </View>
-            <View style={st.avatar}>
-              <T style={st.avatarTxt}>{initials}</T>
+            <View style={[st.avatar, showOrgLogo && st.avatarLogoWrap]}>
+              {showOrgLogo ? (
+                <Image
+                  source={{ uri: orgLogo }}
+                  style={st.avatarImg}
+                  resizeMode="contain"
+                  onError={() => setLogoFailed(true)}
+                />
+              ) : (
+                <T style={st.avatarTxt}>{initials}</T>
+              )}
             </View>
           </View>
         </SafeAreaView>
@@ -267,7 +298,17 @@ const st = StyleSheet.create({
     borderColor: lux.gold,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
     flexShrink: 0,
+  },
+  avatarLogoWrap: {
+    backgroundColor: '#FFFFFF',
+    borderColor: 'rgba(255, 255, 255, 0.35)',
+    padding: 4,
+  },
+  avatarImg: {
+    width: '100%',
+    height: '100%',
   },
   avatarTxt: { fontFamily: font.serif, fontSize: 24, color: '#FFFFFF' },
 

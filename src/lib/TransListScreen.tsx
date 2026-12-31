@@ -8,7 +8,6 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
@@ -26,7 +25,9 @@ import {
   ModuleEmptyState, ModuleHeader, SearchFilterRow, StatsRibbon, countAmtRibbonItem,
   moduleStyles as ms, statusPillTone,
 } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { useModuleAccess } from '@/lib/useModuleAccess';
 
 type StatusTab = 'All' | 'Pending' | 'Paid' | 'Drafts' | 'Cancelled';
 
@@ -77,6 +78,11 @@ const DETAIL_ROUTES: Record<number, string> = {
   113: '/modules/proforma',
 };
 
+const CREATE_ROUTES: Record<number, string> = {
+  101: '/modules/quotations/new',
+  105: '/modules/purchase/new',
+};
+
 export type TransListConfig = {
   moduleUID: number;
   title: string;
@@ -93,6 +99,9 @@ export type TransListConfig = {
  */
 export default function TransListScreen({ config }: { config: TransListConfig }) {
   const { session } = useAuth();
+  const access = useModuleAccess(session, config.moduleUID);
+  const canCreate = access.canAction('create');
+  const createRoute = CREATE_ROUTES[config.moduleUID];
   const dateFmt = session?.GenSettings?.ListDateFormat ?? 'd M Y';
 
   const [tab, setTab] = useState<StatusTab>('All');
@@ -323,13 +332,15 @@ export default function TransListScreen({ config }: { config: TransListConfig })
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
         title={config.title}
         subtitle={`${loading && rows.length === 0 ? 'Loading…' : `${total} ${total === 1 ? 'record' : 'records'}`}  ·  ${rangeLabel}`}
-        badgeIcon={config.icon}
+        actionLabel={canCreate && createRoute ? 'New' : undefined}
+        actionIcon="add"
+        onAction={canCreate && createRoute ? () => router.push(createRoute as any) : undefined}
+        badgeIcon={!(canCreate && createRoute) ? config.icon : undefined}
       />
 
       <View style={ms.pad}>
@@ -348,7 +359,13 @@ export default function TransListScreen({ config }: { config: TransListConfig })
           items={ribbonItems}
           activeKey={tab}
           loaded={statsLoaded}
-          onSelect={setTab}
+          onSelect={(next) => {
+            if (next === tab) return;
+            setRows([]);
+            setTotal(0);
+            setLoading(true);
+            setTab(next);
+          }}
           segments={[
             { value: statValues.Paid.amount, color: '#2E8B63' },
             { value: statValues.Pending.amount, color: '#E59B2C' },
@@ -359,7 +376,7 @@ export default function TransListScreen({ config }: { config: TransListConfig })
 
       <View style={{ flex: 1, marginTop: 10 }}>
         {loading && rows.length === 0 ? (
-          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+          <View style={ms.center}><BrandLoader size={22} /></View>
         ) : error && rows.length === 0 ? (
           <View style={ms.center}>
             <T style={ms.errTxt}>{error}</T>

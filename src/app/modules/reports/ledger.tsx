@@ -3,7 +3,6 @@
  */
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View,
@@ -15,6 +14,7 @@ import { useAuth } from '@/lib/auth';
 import { fmtDate, presetDates } from '@/lib/datePresets';
 import { CustomerPickerSheet, Sheet, avatarTone, compactInr, initialsOf } from '@/lib/invoiceKit';
 import { ModuleEmptyState, ModuleHeader, StatsRibbon, moduleStyles as ms } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 export default function PartyLedgerScreen() {
@@ -66,7 +66,6 @@ export default function PartyLedgerScreen() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
@@ -125,7 +124,7 @@ export default function PartyLedgerScreen() {
             onAction={() => setPickerOpen(true)}
           />
         ) : loading ? (
-          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+          <View style={ms.center}><BrandLoader message="Loading records…" /></View>
         ) : error ? (
           <View style={ms.center}>
             <T style={ms.errTxt}>{error}</T>
@@ -215,7 +214,7 @@ function SimplePartyPicker({ visible, session, onClose, onSelect, selectedId }: 
         <Ionicons name="search-outline" size={16} color={lux.inkMuted} />
         <TextInput value={q} onChangeText={setQ} placeholder="Search suppliers…" placeholderTextColor={lux.inkFaint} style={st.searchIn} />
       </View>
-      {loading ? <ActivityIndicator color={lux.emerald} style={{ padding: 24 }} /> : (
+      {loading ? <View style={{ paddingVertical: 24, alignItems: 'center' }}><BrandLoader message="Searching suppliers…" size={44} /></View> : (
         <FlatList
           data={rows}
           keyExtractor={(i) => String(i.id)}

@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
@@ -16,7 +15,6 @@ export default function SubscriptionSettings() {
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
       <ModuleHeader title="Subscription" subtitle="Workspace plan & validity" backFallback="/me" badgeIcon="ribbon-outline" />
 

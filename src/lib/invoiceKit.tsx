@@ -13,6 +13,7 @@ import {
   InvoiceCustomer, InvoiceProduct, Session, searchInvoiceCustomers, searchInvoiceProducts,
 } from '@/lib/api';
 import { app, font } from '@/lib/appTheme';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { fmtDate } from '@/lib/datePresets';
 import { T } from '@/lib/T';
 
@@ -652,7 +653,7 @@ export function CustomerPickerSheet({ visible, onClose, onSelect, session, selec
       </View>
       <ScrollView style={{ maxHeight: 440, marginTop: 10 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
         {loading && rows.length === 0 && (
-          <View style={pk.state}><ActivityIndicator color="#1B6B46" /><T style={pk.stateTxt}>Searching customers…</T></View>
+          <View style={pk.state}><BrandLoader message="Searching customers…" size={44} /></View>
         )}
         {!loading && !!error && <View style={pk.state}><T style={[pk.stateTxt, { color: app.red }]}>{error}</T></View>}
         {!loading && !error && rows.length === 0 && (
@@ -768,7 +769,7 @@ export function ProductPickerSheet({ visible, onClose, onSelect, session }: {
       </View>
       <ScrollView style={{ maxHeight: 450, marginTop: 10 }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
         {loading && rows.length === 0 && (
-          <View style={pk.state}><ActivityIndicator color={app.coral} /><T style={pk.stateTxt}>Searching products…</T></View>
+          <View style={pk.state}><BrandLoader message="Searching products…" size={44} /></View>
         )}
         {!loading && !!error && <View style={pk.state}><T style={[pk.stateTxt, { color: app.red }]}>{error}</T></View>}
         {!loading && !error && rows.length === 0 && (

@@ -11,6 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiError, getVariantStock, stockAdjust } from '@/lib/api';
 import { app, fmtNum, txt } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
+import { ProcessingOverlay } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 import { Card, Reveal, Tap } from '@/lib/ui';
 
@@ -158,6 +159,7 @@ export default function ProductDetail() {
           </SafeAreaView>
         </ScrollView>
       </KeyboardAvoidingView>
+      <ProcessingOverlay visible={loading || saving} message={saving ? 'Updating stock…' : 'Loading item…'} />
     </View>
   );
 }

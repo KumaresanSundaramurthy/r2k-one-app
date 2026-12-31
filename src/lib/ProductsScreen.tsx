@@ -1,33 +1,77 @@
 /**
- * Shared quiet-luxury Products screen (catalog + live inventory levels)
- * with common `DetailSheet` overlay matching Customers & Vendors.
+ * Shared quiet-luxury Products screen (catalog + live inventory levels):
+ * - Role-based permissions (`MOD_UID.Products`)
+ * - Option A instant stat filtering + mini BrandLoader
+ * - List image thumbnail (with icon fallback) + 3s auto-slide ImageCarouselModal
+ * - 3-tab DetailSheet (`Overview | Transactions | Stock`) + Active/Inactive toggle + Clone
+ * - Moderate-toned Filter Sheet (`ProductType`, `Category`, `Sort`)
+ * - CSV / Excel export via NestJS `GET api/inventory/export`
+ * - Toast notifications on Create / Update / Clone / Delete / Status toggle
  */
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { Stack, router, useFocusEffect } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, Alert, FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View,
 } from 'react-native';
 
 import {
-  ApiError, ProductDetailData, deleteProduct, getProductDetail, getStats, getStockPage, type StockRow,
+  ApiError, ProductDetailData, deleteProduct, getProductDetail, getProductDropdowns,
+  getProductProfileTab, getStats, getStockPage, toggleProductStatus, type StockRow,
 } from '@/lib/api';
 import { fmtIndian, fmtNum, font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
+import { BrandLoader } from '@/lib/BrandLoader';
+import { fmtDate } from '@/lib/datePresets';
 import {
-  DetailGallery, DetailHeroCard, DetailInfoRow, DetailSection, DetailSheet,
-  detailFooterStyles as df,
+  CarouselImage, DetailGallery, DetailHeroCard, DetailInfoRow, DetailSection, DetailSheet,
+  DetailStatusToggle, ImageCarouselModal, extractImageAttachments, detailFooterStyles as df,
 } from '@/lib/DetailSheet';
+import { ExportFormat, ExportSheet, exportAndSaveFile } from '@/lib/exportClient';
 import {
   ModuleEmptyState, ModuleHeader, SearchFilterRow, StatsRibbon, StatsRibbonItem,
-  moduleStyles as ms,
+  moduleStyles as ms, statusPillTone,
 } from '@/lib/ModuleUI';
+import {
+  ProductBrandsTab, ProductCategoriesTab, ProductSizesTab,
+} from '@/lib/ProductCatalogTabs';
+import {
+  EMPTY_PRODUCT_FILTER, ProductFilterSheet, ProductFilterState,
+  countProductFilters, productFilterToQuery,
+} from '@/lib/ProductFilterSheet';
 import { ProductFormSheet } from '@/lib/ProductFormSheet';
+import {
+  ProductGroupsTab, ProductPriceListsTab,
+} from '@/lib/ProductGroupsAndPricesTabs';
 import { T } from '@/lib/T';
+import { useToast } from '@/lib/Toast';
+import { MOD_UID, useModuleAccess } from '@/lib/useModuleAccess';
 
 type StockStatus = 'All' | 'Positive' | 'LowStock' | 'OutOfStock';
+type DetailTab = 'overview' | 'transactions' | 'stock';
+type ProdMainTab = 'items' | 'groups' | 'pricelists' | 'categories' | 'brands' | 'sizes';
 const ROW_LIMIT = 25;
+
+const PROD_TABS: Array<{ key: ProdMainTab; label: string; icon: string }> = [
+  { key: 'items', label: 'Items', icon: 'cube-outline' },
+  { key: 'groups', label: 'Groups', icon: 'git-merge-outline' },
+  { key: 'pricelists', label: 'Price Lists', icon: 'pricetags-outline' },
+  { key: 'categories', label: 'Categories', icon: 'layers-outline' },
+  { key: 'brands', label: 'Brands', icon: 'ribbon-outline' },
+  { key: 'sizes', label: 'Sizes', icon: 'resize-outline' },
+];
+
+const MOD_ROUTE: Record<number, { label: string; routePrefix: string; isOut: boolean }> = {
+  103: { label: 'Invoice', routePrefix: '/modules/invoices', isOut: true },
+  105: { label: 'Purchase', routePrefix: '/modules/purchase', isOut: false },
+  106: { label: 'Sales Return', routePrefix: '/modules/sales-return', isOut: false },
+  108: { label: 'Purchase Return', routePrefix: '/modules/purchase-return', isOut: true },
+  112: { label: 'Challan', routePrefix: '/modules/delivery-challan', isOut: true },
+  101: { label: 'Quote', routePrefix: '/modules/quotations', isOut: false },
+  102: { label: 'Order', routePrefix: '/modules/sales-orders', isOut: true },
+  104: { label: 'PO', routePrefix: '/modules/purchase-orders', isOut: false },
+};
 
 function stockTone(row: { AvailableQuantity?: number | string; LowStockAlertAt?: number | string }): { fg: string; bg: string; label: string } {
   const qty = Number(row.AvailableQuantity || 0);
@@ -37,8 +81,54 @@ function stockTone(row: { AvailableQuantity?: number | string; LowStockAlertAt?:
   return { fg: lux.emeraldDeep, bg: lux.sageTint, label: 'In stock' };
 }
 
+function parseProductImages(row: StockRow | null | undefined, detailAttachments?: Array<Record<string, any>>): CarouselImage[] {
+  const out: CarouselImage[] = [];
+  const seen = new Set<string>();
+  const add = (url: unknown, name?: string) => {
+    const s = String(url ?? '').trim();
+    if (!s || !/^https?:\/\//i.test(s) || seen.has(s)) return;
+    seen.add(s);
+    out.push({ url: s, name });
+  };
+  if (row) {
+    add((row as any).Image, String(row.ItemName ?? 'Product'));
+    add((row as any).PrimaryImageUrl, String(row.ItemName ?? 'Product'));
+    add((row as any).ImageUrl, String(row.ItemName ?? 'Product'));
+  }
+  if (detailAttachments?.length) {
+    for (const im of extractImageAttachments(detailAttachments)) add(im.url, im.name);
+  }
+  return out;
+}
+
 export default function ProductsScreen({ showBack = true }: { showBack?: boolean }) {
   const { session } = useAuth();
+  const toast = useToast();
+  const access = useModuleAccess(session, MOD_UID.Products);
+  const canCreate = access.canAction('create');
+  const canEdit = access.canAction('edit');
+  const canDelete = access.canAction('delete');
+  const canExport = access.canAction('export');
+  const canClone = access.canAction('clone') && canCreate;
+  const dateFmt = session?.GenSettings?.ListDateFormat ?? 'd M Y';
+
+  /* Role-gated Product Tabs (hides bar if only 1 tab is permitted) */
+  const allowedTabs = useMemo(
+    () => PROD_TABS.filter((t) => access.canTab(t.key)),
+    [access],
+  );
+  const [mainTab, setMainTab] = useState<ProdMainTab>('items');
+  const [tabCreateTick, setTabCreateTick] = useState<Record<ProdMainTab, number>>({
+    items: 0, groups: 0, pricelists: 0, categories: 0, brands: 0, sizes: 0,
+  });
+  const [tabTotals, setTabTotals] = useState<Partial<Record<ProdMainTab, number>>>({});
+
+  useEffect(() => {
+    if (access.ready && allowedTabs.length > 0 && !allowedTabs.some((t) => t.key === mainTab)) {
+      setMainTab(allowedTabs[0].key);
+    }
+  }, [access.ready, allowedTabs, mainTab]);
+
   const [rows, setRows] = useState<StockRow[]>([]);
   const [status, setStatus] = useState<StockStatus>('All');
   const [search, setSearch] = useState('');
@@ -53,32 +143,78 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
   const [error, setError] = useState('');
   const reqId = useRef(0);
 
-  /* Common DetailSheet state */
+  /* Filter sheet */
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterState, setFilterState] = useState<ProductFilterState>(EMPTY_PRODUCT_FILTER);
+  const [categories, setCategories] = useState<Array<{ CategoryUID: number; Name: string }>>([]);
+
+  /* Export sheet */
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exporting, setExporting] = useState<ExportFormat | null>(null);
+
+  /* Carousel preview */
+  const [carouselOpen, setCarouselOpen] = useState(false);
+  const [carouselImages, setCarouselImages] = useState<CarouselImage[]>([]);
+  const [carouselTitle, setCarouselTitle] = useState('');
+
+  /* DetailSheet + 3 tabs */
   const [selectedRow, setSelectedRow] = useState<StockRow | null>(null);
+  const [detailTab, setDetailTab] = useState<DetailTab>('overview');
   const [detail, setDetail] = useState<ProductDetailData | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState('');
+  const [statusBusy, setStatusBusy] = useState(false);
 
-  /* Add / Edit form state */
+  /* Transactions tab */
+  const [txRows, setTxRows] = useState<Array<Record<string, any>>>([]);
+  const [txLoadedFor, setTxLoadedFor] = useState(0);
+  const [txLoading, setTxLoading] = useState(false);
+  const [txError, setTxError] = useState('');
+
+  /* Stock tab */
+  const [stockMoves, setStockMoves] = useState<Array<Record<string, any>>>([]);
+  const [stockLoadedFor, setStockLoadedFor] = useState(0);
+  const [stockLoading, setStockLoading] = useState(false);
+  const [stockError, setStockError] = useState('');
+
+  /* Add / Edit / Clone form state */
   const [formOpen, setFormOpen] = useState(false);
   const [editUID, setEditUID] = useState<number | undefined>(undefined);
   const [editData, setEditData] = useState<ProductDetailData | null>(null);
+  const [cloneMode, setCloneMode] = useState(false);
 
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(search.trim()), 300);
+    const t = setTimeout(() => setDebounced(search.trim()), 280);
     return () => clearTimeout(t);
   }, [search]);
+
+  useEffect(() => {
+    if (!filterOpen || !session || categories.length > 0) return;
+    getProductDropdowns(session)
+      .then((res) => {
+        setCategories(
+          res.categories
+            .map((c) => ({ CategoryUID: Number(c.CategoryUID ?? c.id ?? 0), Name: String(c.Name ?? c.CategoryName ?? '') }))
+            .filter((c) => c.CategoryUID > 0 && c.Name),
+        );
+      })
+      .catch(() => {});
+  }, [filterOpen, session, categories.length]);
+
+  const activeFilter = useMemo<Record<string, unknown>>(() => {
+    const out: Record<string, unknown> = { ...productFilterToQuery(filterState) };
+    if (status !== 'All') out.StockStatus = status;
+    if (debounced) out.Search = debounced;
+    return out;
+  }, [filterState, status, debounced]);
 
   const load = useCallback(async (pageNo: number, replace: boolean) => {
     if (!session) return;
     const id = ++reqId.current;
     if (replace) { setLoading(true); setError(''); } else setMore(true);
     try {
-      const filter: Record<string, unknown> = {};
-      if (status !== 'All') filter.StockStatus = status;
-      if (debounced) filter.Search = debounced;
       const [res, stRes] = await Promise.all([
-        getStockPage(session, pageNo, filter, ROW_LIMIT),
+        getStockPage(session, pageNo, activeFilter, ROW_LIMIT),
         pageNo === 1 ? getStats(session).catch(() => null) : Promise.resolve(null),
       ]);
       if (id !== reqId.current) return;
@@ -94,15 +230,43 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
     } finally {
       if (id === reqId.current) { setLoading(false); setMore(false); setRefreshing(false); }
     }
-  }, [session, status, debounced]);
+  }, [session, activeFilter]);
 
   useEffect(() => { load(1, true); }, [load]);
   useFocusEffect(useCallback(() => { if (session) load(1, true); }, [session, load]));
 
+  const loadTxTab = useCallback(async (uid: number, force = false) => {
+    if (!session || !uid || (!force && txLoadedFor === uid)) return;
+    setTxLoading(true); setTxError('');
+    try {
+      const r = await getProductProfileTab(session, uid, 'transactions');
+      setTxRows(Array.isArray(r.Rows) ? r.Rows : []);
+      setTxLoadedFor(uid);
+    } catch (e: any) {
+      setTxError(e?.message ?? 'Failed to load transactions.');
+    } finally { setTxLoading(false); }
+  }, [session, txLoadedFor]);
+
+  const loadStockTab = useCallback(async (uid: number, force = false) => {
+    if (!session || !uid || (!force && stockLoadedFor === uid)) return;
+    setStockLoading(true); setStockError('');
+    try {
+      const r = await getProductProfileTab(session, uid, 'stock');
+      const moves = Array.isArray(r.Data?.Moves) ? r.Data.Moves : [];
+      setStockMoves(moves);
+      setStockLoadedFor(uid);
+    } catch (e: any) {
+      setStockError(e?.message ?? 'Failed to load stock history.');
+    } finally { setStockLoading(false); }
+  }, [session, stockLoadedFor]);
+
   const openDetail = useCallback(async (row: StockRow) => {
     setSelectedRow(row);
+    setDetailTab('overview');
     setDetail(null);
     setDetailError('');
+    setTxRows([]); setTxLoadedFor(0);
+    setStockMoves([]); setStockLoadedFor(0);
     if (!session) return;
     setDetailLoading(true);
     try {
@@ -115,10 +279,46 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
     }
   }, [session]);
 
-  const totalProducts = Number(stats.totalProducts ?? stats.totalItems ?? total) || total;
+  const onSwitchTab = (tab: DetailTab) => {
+    setDetailTab(tab);
+    const uid = Number(selectedRow?.ProductUID ?? 0);
+    if (tab === 'transactions' && uid) loadTxTab(uid);
+    else if (tab === 'stock' && uid) loadStockTab(uid);
+  };
+
+  const openCarousel = (imgs: CarouselImage[], title: string) => {
+    if (!imgs.length) return;
+    setCarouselImages(imgs);
+    setCarouselTitle(title);
+    setCarouselOpen(true);
+  };
+
+  const handleExport = async (format: ExportFormat) => {
+    if (!session || exporting) return;
+    setExporting(format);
+    try {
+      const result = await exportAndSaveFile({
+        path: 'api/inventory/export',
+        method: 'GET',
+        type: format,
+        fileBaseName: 'Products_Data',
+        query: { orgId: session.Org.OrgUID, Filter: activeFilter },
+      });
+      if (!result.cancelled) {
+        setExportOpen(false);
+        toast.success(`Exported ${result.fileName}`);
+      }
+    } catch (e: any) {
+      toast.error(e?.message ?? 'Could not export products.');
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const totalProducts = Number(stats.totalCount ?? stats.totalProducts ?? stats.totalItems ?? total) || total;
   const lowCount = Number(stats.lowStockCount ?? stats.lowStock ?? 0);
   const outCount = Number(stats.outOfStockCount ?? stats.outOfStock ?? 0);
-  const inCount = Math.max(0, Number(stats.inStockCount ?? (totalProducts - lowCount - outCount)));
+  const inCount = Math.max(0, Number(stats.positiveCount ?? stats.inStockCount ?? (totalProducts - outCount)));
 
   const ribbonItems: StatsRibbonItem<StockStatus>[] = [
     { key: 'All', label: 'All', dot: '#B69350', value: String(totalProducts), sub: 'Items' },
@@ -133,6 +333,7 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
     const sell = Number(item.SellingPrice || 0);
     const buy = Number(item.PurchasePrice || 0);
     const meta = [item.CategoryName, item.PartNumber].filter(Boolean).join(' · ') || 'General item';
+    const thumb = parseProductImages(item)[0]?.url ?? null;
 
     return (
       <Pressable
@@ -141,9 +342,13 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
         accessibilityRole="button"
         accessibilityLabel={item.ItemName}
       >
-        <View style={[st.iconTile, { backgroundColor: tone.bg }]}>
-          <Ionicons name="pricetag-outline" size={18} color={tone.fg} />
-        </View>
+        {thumb ? (
+          <Image source={{ uri: thumb }} style={st.thumbTile} resizeMode="cover" />
+        ) : (
+          <View style={[st.iconTile, { backgroundColor: tone.bg }]}>
+            <Ionicons name="pricetag-outline" size={18} color={tone.fg} />
+          </View>
+        )}
         <View style={st.body}>
           <View style={st.line}>
             <T style={st.name} numberOfLines={1}>{item.ItemName}</T>
@@ -174,41 +379,162 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
 
   /* Detail overlay computed fields */
   const d = detail?.Data ?? {};
+  const dUID = Number(selectedRow?.ProductUID ?? 0);
   const pName = String(d.ItemName ?? selectedRow?.ItemName ?? 'Product').trim();
   const pQty = Number(d.AvailableQuantity ?? selectedRow?.AvailableQuantity ?? 0);
   const pLow = Number(d.LowStockAlertAt ?? selectedRow?.LowStockAlertAt ?? 0);
   const pTone = stockTone({ AvailableQuantity: pQty, LowStockAlertAt: pLow });
   const pUnit = String(d.UnitName ?? d.PrimaryUnitName ?? selectedRow?.UnitName ?? '').trim();
   const variants = detail?.Variants ?? [];
-  const firstImg = detail?.Attachments?.find((a) => /^https?:\/\//i.test(String(a.Url ?? a.FileUrl ?? '')))?.Url ?? null;
+  const dImages = parseProductImages(selectedRow, detail?.Attachments);
+
+  /* Running balance for stock ledger */
+  const stockLedger = useMemo<Array<Record<string, any> & { isOut: boolean; qty: number; balance: number }>>(() => {
+    let run = 0;
+    return stockMoves.map((m) => {
+      const mod = Number(m.ModuleUID ?? 0);
+      const q = Number(m.Quantity ?? 0);
+      const isOut = mod === 103 || mod === 108 || mod === 112;
+      run += isOut ? -q : q;
+      return { ...m, isOut, qty: q, balance: run };
+    }).reverse();
+  }, [stockMoves]);
+
+  const hasFilters = !!(debounced || status !== 'All' || countProductFilters(filterState) > 0);
+  const subtitleMap: Record<ProdMainTab, string> = {
+    items: `${loading && rows.length === 0 ? 'Loading…' : `${total} ${total === 1 ? 'item' : 'items'}`}  ·  Catalog & Stock`,
+    groups: `${tabTotals.groups ?? 0} combo groups`,
+    pricelists: `${tabTotals.pricelists ?? 0} price lists`,
+    categories: `${tabTotals.categories ?? 0} categories`,
+    brands: `${tabTotals.brands ?? 0} brands`,
+    sizes: `${tabTotals.sizes ?? 0} sizes`,
+  };
 
   return (
     <View style={ms.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
         title="Products"
-        subtitle={`${loading && rows.length === 0 ? 'Loading…' : `${total} ${total === 1 ? 'item' : 'items'}`}  ·  Catalog & Stock`}
+        subtitle={subtitleMap[mainTab]}
         showBack={showBack}
-        actionLabel="New"
-        actionIcon="add"
-        onAction={() => { setEditUID(undefined); setEditData(null); setFormOpen(true); }}
-        actionAccessibilityLabel="New product"
+        right={
+          <View style={st.hdrRight}>
+            {mainTab === 'items' && canExport && (
+              <Pressable
+                onPress={() => setExportOpen(true)}
+                style={({ pressed }) => [st.hdrExportBtn, pressed && { opacity: 0.8 }]}
+                accessibilityLabel="Export products"
+              >
+                <Ionicons name="download-outline" size={18} color="#FFFFFF" />
+              </Pressable>
+            )}
+            {canCreate && (
+              <Pressable
+                onPress={() => {
+                  if (mainTab === 'items') {
+                    setCloneMode(false); setEditUID(undefined); setEditData(null); setFormOpen(true);
+                  } else {
+                    setTabCreateTick((p) => ({ ...p, [mainTab]: p[mainTab] + 1 }));
+                  }
+                }}
+                style={({ pressed }) => [st.hdrNewBtn, pressed && { opacity: 0.88, transform: [{ scale: 0.97 }] }]}
+                accessibilityLabel={`New ${mainTab}`}
+              >
+                <Ionicons name="add" size={16} color={lux.heroMid} />
+                <T style={st.hdrNewTxt}>New</T>
+              </Pressable>
+            )}
+          </View>
+        }
       />
 
+      {/* Horizontal Role-Gated Tab Bar — hidden when only 1 tab is allowed */}
+      {allowedTabs.length > 1 && (
+        <View style={st.mainTabWrap}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={st.mainTabScroll}>
+            {allowedTabs.map((t) => {
+              const on = mainTab === t.key;
+              return (
+                <Pressable
+                  key={t.key}
+                  onPress={() => setMainTab(t.key)}
+                  style={[st.mainTabPill, on && st.mainTabPillOn]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: on }}
+                >
+                  <Ionicons name={t.icon as never} size={13.5} color={on ? '#FFFFFF' : lux.inkSoft} />
+                  <T style={[st.mainTabTxt, on && st.mainTabTxtOn]}>{t.label}</T>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      )}
+
+      {mainTab === 'groups' && session ? (
+        <ProductGroupsTab
+          session={session}
+          createTick={tabCreateTick.groups}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onTotalChange={(n) => setTabTotals((p) => ({ ...p, groups: n }))}
+        />
+      ) : mainTab === 'pricelists' && session ? (
+        <ProductPriceListsTab
+          session={session}
+          createTick={tabCreateTick.pricelists}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onTotalChange={(n) => setTabTotals((p) => ({ ...p, pricelists: n }))}
+        />
+      ) : mainTab === 'categories' && session ? (
+        <ProductCategoriesTab
+          session={session}
+          createTick={tabCreateTick.categories}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onTotalChange={(n) => setTabTotals((p) => ({ ...p, categories: n }))}
+        />
+      ) : mainTab === 'brands' && session ? (
+        <ProductBrandsTab
+          session={session}
+          createTick={tabCreateTick.brands}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onTotalChange={(n) => setTabTotals((p) => ({ ...p, brands: n }))}
+        />
+      ) : mainTab === 'sizes' && session ? (
+        <ProductSizesTab
+          session={session}
+          createTick={tabCreateTick.sizes}
+          canEdit={canEdit}
+          canDelete={canDelete}
+          onTotalChange={(n) => setTabTotals((p) => ({ ...p, sizes: n }))}
+        />
+      ) : (
+      <>
       <View style={ms.pad}>
         <SearchFilterRow
           value={search}
           onChangeText={setSearch}
           placeholder="Search product, SKU or part no."
+          activeCount={countProductFilters(filterState)}
+          onOpenFilter={() => setFilterOpen(true)}
           accessibilityLabel="Search products"
         />
         <StatsRibbon
           items={ribbonItems}
           activeKey={status}
           loaded={statsLoaded}
-          onSelect={setStatus}
+          onSelect={(key) => {
+            if (key === status) return;
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+            setRows([]);
+            setTotal(0);
+            setLoading(true);
+            setStatus(key);
+          }}
           segments={[
             { value: inCount, color: '#2E8B63' },
             { value: lowCount, color: '#E59B2C' },
@@ -219,7 +545,7 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
 
       <View style={{ flex: 1, marginTop: 10 }}>
         {loading && rows.length === 0 ? (
-          <View style={ms.center}><ActivityIndicator size="large" color={lux.emerald} /></View>
+          <View style={ms.center}><BrandLoader size={22} /></View>
         ) : error && rows.length === 0 ? (
           <View style={ms.center}>
             <T style={ms.errTxt}>{error}</T>
@@ -248,55 +574,92 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
               <ModuleEmptyState
                 icon="pricetag-outline"
                 title="No products found"
-                actionLabel={debounced || status !== 'All' ? 'Clear filters' : undefined}
-                onAction={debounced || status !== 'All' ? () => { setSearch(''); setDebounced(''); setStatus('All'); } : undefined}
+                actionLabel={hasFilters ? 'Clear filters' : undefined}
+                onAction={hasFilters ? () => { setSearch(''); setDebounced(''); setStatus('All'); setFilterState(EMPTY_PRODUCT_FILTER); } : undefined}
               />
             }
           />
         )}
       </View>
+      </>
+      )}
 
-      {/* Common DetailSheet Overlay — Product Information */}
+      {/* Common DetailSheet Overlay — 3 tabs: Overview | Transactions | Stock */}
       <DetailSheet
         visible={!!selectedRow}
         title={pName}
         subtitle={[String(d.CategoryName ?? selectedRow?.CategoryName ?? '').trim(), String(d.SKU ?? d.PartNumber ?? selectedRow?.PartNumber ?? '').trim()].filter(Boolean).join(' · ') || 'Product Details'}
         badgeText={String(d.ProductType ?? selectedRow?.ProductType ?? '').trim() || undefined}
         icon="pricetag-outline"
-        imageUrl={firstImg ? String(firstImg) : null}
-        loading={detailLoading}
-        error={detailError}
+        imageUrl={dImages[0]?.url ?? null}
+        imageCount={dImages.length}
+        onAvatarPress={dImages.length > 0 ? () => openCarousel(dImages, pName) : undefined}
+        loading={detailTab === 'overview' && detailLoading}
+        error={detailTab === 'overview' ? detailError : ''}
         onRetry={selectedRow ? () => openDetail(selectedRow) : undefined}
         onClose={() => setSelectedRow(null)}
+        headerBottom={
+          <View style={st.tabBar}>
+            {([
+              { key: 'overview', label: 'Overview', icon: 'pricetag-outline' },
+              { key: 'transactions', label: 'Transactions', icon: 'receipt-outline' },
+              { key: 'stock', label: 'Stock', icon: 'swap-vertical-outline' },
+            ] as const).map((t) => {
+              const active = detailTab === t.key;
+              return (
+                <Pressable key={t.key} onPress={() => onSwitchTab(t.key)} style={[st.tabPill, active && st.tabPillOn]}>
+                  <Ionicons name={t.icon as never} size={13} color={active ? '#FFFFFF' : lux.inkSoft} />
+                  <T style={[st.tabTxt, active && st.tabTxtOn]}>{t.label}</T>
+                </Pressable>
+              );
+            })}
+          </View>
+        }
         footer={
           selectedRow ? (
             <>
-              <Pressable
-                onPress={() => {
-                  const uid = Number(selectedRow.ProductUID);
-                  Alert.alert('Delete Product', `Delete "${pName}"? Items used in combos or transactions cannot be deleted.`, [
-                    { text: 'Cancel', style: 'cancel' },
-                    {
-                      text: 'Delete',
-                      style: 'destructive',
-                      onPress: async () => {
-                        if (!session) return;
-                        try {
-                          await deleteProduct(session, uid);
-                          setSelectedRow(null);
-                          load(1, true);
-                        } catch (e: any) {
-                          Alert.alert('Cannot delete', e instanceof ApiError ? e.message : 'Delete failed.');
-                        }
+              {canDelete && (
+                <Pressable
+                  onPress={() => {
+                    const uid = Number(selectedRow.ProductUID);
+                    Alert.alert('Delete Product', `Delete "${pName}"? Items used in combos or transactions cannot be deleted.`, [
+                      { text: 'Cancel', style: 'cancel' },
+                      {
+                        text: 'Delete',
+                        style: 'destructive',
+                        onPress: async () => {
+                          if (!session) return;
+                          try {
+                            await deleteProduct(session, uid);
+                            setSelectedRow(null);
+                            toast.success(`Product "${pName}" deleted.`);
+                            load(1, true);
+                          } catch (e: any) {
+                            toast.error(e instanceof ApiError ? e.message : 'Delete failed.');
+                          }
+                        },
                       },
-                    },
-                  ]);
-                }}
-                style={st.delBtn}
-                accessibilityLabel="Delete product"
-              >
-                <Ionicons name="trash-outline" size={18} color={lux.red} />
-              </Pressable>
+                    ]);
+                  }}
+                  style={st.delBtn}
+                  accessibilityLabel="Delete product"
+                >
+                  <Ionicons name="trash-outline" size={17} color={lux.red} />
+                </Pressable>
+              )}
+              {canClone && (
+                <Pressable
+                  onPress={() => {
+                    const snap = detail;
+                    setSelectedRow(null);
+                    setTimeout(() => { setCloneMode(true); setEditUID(undefined); setEditData(snap); setFormOpen(true); }, 180);
+                  }}
+                  style={st.iconBtn}
+                  accessibilityLabel="Clone product"
+                >
+                  <Ionicons name="copy-outline" size={17} color={lux.emeraldDeep} />
+                </Pressable>
+              )}
               <Pressable
                 onPress={() => {
                   const uid = selectedRow.ProductUID;
@@ -306,72 +669,215 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
                 }}
                 style={df.btnSecondary}
               >
-                <Ionicons name="swap-vertical-outline" size={16} color={lux.emeraldDeep} />
-                <T style={df.btnSecondaryTxt}>Stock</T>
+                <Ionicons name="swap-vertical-outline" size={15} color={lux.emeraldDeep} />
+                <T style={df.btnSecondaryTxt}>Adjust</T>
               </Pressable>
-              <Pressable
-                onPress={() => {
-                  const uid = Number(selectedRow.ProductUID);
-                  const dSnapshot = detail;
-                  setSelectedRow(null);
-                  setTimeout(() => {
-                    setEditUID(uid);
-                    setEditData(dSnapshot);
-                    setFormOpen(true);
-                  }, 180);
-                }}
-                style={df.btnPrimary}
-              >
-                <Ionicons name="create-outline" size={16} color="#FFFFFF" />
-                <T style={df.btnPrimaryTxt}>Edit</T>
-              </Pressable>
+              {canEdit && (
+                <Pressable
+                  onPress={() => {
+                    const uid = Number(selectedRow.ProductUID);
+                    const snap = detail;
+                    setSelectedRow(null);
+                    setTimeout(() => { setCloneMode(false); setEditUID(uid); setEditData(snap); setFormOpen(true); }, 180);
+                  }}
+                  style={df.btnPrimary}
+                >
+                  <Ionicons name="create-outline" size={15} color="#FFFFFF" />
+                  <T style={df.btnPrimaryTxt}>Edit</T>
+                </Pressable>
+              )}
             </>
           ) : undefined
         }
       >
-        <DetailHeroCard
-          label="AVAILABLE STOCK"
-          value={`${fmtNum(pQty)}${pUnit ? ` ${pUnit}` : ''}`}
-          valueColor={pTone.fg}
-          statusText={pTone.label}
-          statusBg={pTone.bg}
-          statusFg={pTone.fg}
-          kpis={[
-            { label: 'Selling', value: Number(d.SellingPrice ?? selectedRow?.SellingPrice ?? 0) > 0 ? `₹${fmtIndian(Number(d.SellingPrice ?? selectedRow?.SellingPrice))}` : '—' },
-            { label: 'Purchase', value: Number(d.PurchasePrice ?? selectedRow?.PurchasePrice ?? 0) > 0 ? `₹${fmtIndian(Number(d.PurchasePrice ?? selectedRow?.PurchasePrice))}` : '—' },
-            { label: 'MRP', value: Number(d.MRP ?? 0) > 0 ? `₹${fmtIndian(Number(d.MRP))}` : '—' },
-          ]}
-        />
+        {detailTab === 'overview' && (
+          <>
+            <DetailHeroCard
+              label="AVAILABLE STOCK"
+              value={`${fmtNum(pQty)}${pUnit ? ` ${pUnit}` : ''}`}
+              valueColor={pTone.fg}
+              statusText={pTone.label}
+              statusBg={pTone.bg}
+              statusFg={pTone.fg}
+              kpis={[
+                { label: 'Selling', value: Number(d.SellingPrice ?? selectedRow?.SellingPrice ?? 0) > 0 ? `₹${fmtIndian(Number(d.SellingPrice ?? selectedRow?.SellingPrice))}` : '—' },
+                { label: 'Purchase', value: Number(d.PurchasePrice ?? selectedRow?.PurchasePrice ?? 0) > 0 ? `₹${fmtIndian(Number(d.PurchasePrice ?? selectedRow?.PurchasePrice))}` : '—' },
+                { label: 'MRP', value: Number(d.MRP ?? 0) > 0 ? `₹${fmtIndian(Number(d.MRP))}` : '—' },
+              ]}
+            />
 
-        <DetailSection title="PRODUCT DETAILS">
-          <DetailInfoRow icon="grid-outline" label="Category" value={d.CategoryName ?? d.CatgName ?? selectedRow?.CategoryName} />
-          <DetailInfoRow icon="ribbon-outline" label="Brand" value={d.BrandName} divided />
-          <DetailInfoRow icon="barcode-outline" label="SKU / Part No." value={d.SKU || d.PartNumber || selectedRow?.PartNumber} divided />
-          <DetailInfoRow icon="document-text-outline" label="HSN / SAC" value={d.HSNSACCode ?? d.HSNCode} divided />
-          <DetailInfoRow icon="cube-outline" label="Unit" value={pUnit} divided />
-          <DetailInfoRow icon="shield-checkmark-outline" label="GST Rate" value={Number(d.TaxPercentage ?? 0) > 0 ? `${d.TaxPercentage}%` : 'Exempt / 0%'} divided />
-          <DetailInfoRow icon="alert-circle-outline" label="Low Stock Alert" value={pLow > 0 ? `${fmtNum(pLow)} ${pUnit}` : ''} divided />
-          <DetailInfoRow icon="pricetag-outline" label="Discount" value={Number(d.Discount ?? 0) > 0 ? `${d.Discount}` : ''} divided />
-          <DetailInfoRow label="Description" value={d.Description} divided />
-        </DetailSection>
+            <DetailStatusToggle
+              active={Number(d.IsActive ?? 1) === 1}
+              busy={statusBusy}
+              disabled={!canEdit}
+              entityLabel="Product"
+              onToggle={async (next) => {
+                if (!session || !selectedRow || statusBusy) return;
+                const flag: 0 | 1 = next ? 1 : 0;
+                setStatusBusy(true);
+                try {
+                  await toggleProductStatus(session, dUID, flag);
+                  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+                  setDetail((prev) => (prev ? { ...prev, Data: { ...prev.Data, IsActive: flag } } : prev));
+                  toast.success(`Product marked ${next ? 'Active' : 'Inactive'}.`);
+                  load(1, true);
+                } catch (e: any) {
+                  toast.error(e instanceof ApiError ? e.message : 'Failed to update status.');
+                } finally {
+                  setStatusBusy(false);
+                }
+              }}
+            />
 
-        {variants.length > 0 && (
-          <DetailSection title="VARIANTS" rightBadge={`${variants.length}`}>
-            {variants.map((v, i) => {
-              const vQty = Number(v.AvailableQuantity ?? v.Quantity ?? 0);
-              const vLabel = [v.VariantName, v.BrandName, v.SizeName, v.ColourName].filter(Boolean).join(' · ') || `Variant ${i + 1}`;
-              return (
-                <View key={String(v.VariantUID ?? i)} style={[st.varRow, i > 0 && st.varDiv]}>
-                  <T style={st.varName} numberOfLines={1}>{vLabel}</T>
-                  <T style={[st.varQty, { color: vQty <= 0 ? lux.red : lux.emeraldDeep }]}>{fmtNum(vQty)}</T>
-                </View>
-              );
-            })}
-          </DetailSection>
+            <DetailSection title="PRODUCT DETAILS">
+              <DetailInfoRow icon="grid-outline" label="Category" value={d.CategoryName ?? d.CatgName ?? selectedRow?.CategoryName} />
+              <DetailInfoRow icon="ribbon-outline" label="Brand" value={d.BrandName} divided />
+              <DetailInfoRow icon="barcode-outline" label="SKU / Part No." value={d.SKU || d.PartNumber || selectedRow?.PartNumber} divided />
+              <DetailInfoRow icon="document-text-outline" label="HSN / SAC" value={d.HSNSACCode ?? d.HSNCode} divided />
+              <DetailInfoRow icon="cube-outline" label="Unit" value={pUnit} divided />
+              <DetailInfoRow icon="shield-checkmark-outline" label="GST Rate" value={Number(d.TaxPercentage ?? 0) > 0 ? `${d.TaxPercentage}%` : 'Exempt / 0%'} divided />
+              <DetailInfoRow icon="alert-circle-outline" label="Low Stock Alert" value={pLow > 0 ? `${fmtNum(pLow)} ${pUnit}` : ''} divided />
+              <DetailInfoRow icon="pricetag-outline" label="Discount" value={Number(d.Discount ?? 0) > 0 ? `${d.Discount}` : ''} divided />
+              <DetailInfoRow label="Description" value={d.Description} divided />
+            </DetailSection>
+
+            {variants.length > 0 && (
+              <DetailSection title="VARIANTS" rightBadge={`${variants.length}`}>
+                {variants.map((v, i) => {
+                  const vQty = Number(v.AvailableQuantity ?? v.Quantity ?? 0);
+                  const vLabel = [v.VariantName, v.BrandName, v.SizeName, v.ColourName].filter(Boolean).join(' · ') || `Variant ${i + 1}`;
+                  return (
+                    <View key={String(v.VariantUID ?? i)} style={[st.varRow, i > 0 && st.varDiv]}>
+                      <T style={st.varName} numberOfLines={1}>{vLabel}</T>
+                      <T style={[st.varQty, { color: vQty <= 0 ? lux.red : lux.emeraldDeep }]}>{fmtNum(vQty)}</T>
+                    </View>
+                  );
+                })}
+              </DetailSection>
+            )}
+
+            {!!detail?.Attachments?.length && <DetailGallery attachments={detail.Attachments} />}
+          </>
         )}
 
-        {!!detail?.Attachments?.length && <DetailGallery attachments={detail.Attachments} />}
+        {detailTab === 'transactions' && (
+          txLoading ? (
+            <View style={st.tabCenter}><BrandLoader message="Loading transactions…" size={42} /></View>
+          ) : txError ? (
+            <View style={st.tabCenter}>
+              <T style={st.tabErr}>{txError}</T>
+              <Pressable onPress={() => loadTxTab(dUID, true)} style={ms.retryBtn}><T style={ms.retryTxt}>Retry</T></Pressable>
+            </View>
+          ) : txRows.length === 0 ? (
+            <View style={st.tabCenter}>
+              <Ionicons name="receipt-outline" size={28} color={lux.inkFaint} />
+              <T style={st.tabEmpty}>No transactions recorded for this product yet.</T>
+            </View>
+          ) : (
+            <View style={{ gap: 8 }}>
+              {txRows.map((r, i) => {
+                const mod = MOD_ROUTE[Number(r.ModuleUID ?? 0)];
+                const party = String(r.CustomerName || r.VendorName || 'Walk-in').trim();
+                const tone = statusPillTone(String(r.DocStatus ?? ''));
+                const amt = Number(r.LineAmount ?? Number(r.Quantity ?? 0) * Number(r.UnitPrice ?? 0));
+                return (
+                  <Pressable
+                    key={`${r.TransUID}-${i}`}
+                    onPress={() => {
+                      if (!mod?.routePrefix) return;
+                      setSelectedRow(null);
+                      setTimeout(() => router.push(`${mod.routePrefix}/${r.TransUID}` as any), 160);
+                    }}
+                    style={st.txCard}
+                  >
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <T style={st.txTitle} numberOfLines={1}>{r.UniqueNumber || `#${r.TransUID}`} · {mod?.label ?? 'Doc'}</T>
+                      <T style={st.txSub} numberOfLines={1}>{party} · {fmtDate(r.TransDate, dateFmt)}</T>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 2 }}>
+                      <T style={st.txAmt}>₹{fmtIndian(amt)}</T>
+                      <View style={[st.pill, { backgroundColor: tone.bg }]}>
+                        <T style={[st.pillTxt, { color: tone.fg }]}>{fmtNum(Number(r.Quantity ?? 0))} {pUnit || 'qty'}</T>
+                      </View>
+                    </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )
+        )}
+
+        {detailTab === 'stock' && (
+          stockLoading ? (
+            <View style={st.tabCenter}><BrandLoader message="Loading stock history…" size={42} /></View>
+          ) : stockError ? (
+            <View style={st.tabCenter}>
+              <T style={st.tabErr}>{stockError}</T>
+              <Pressable onPress={() => loadStockTab(dUID, true)} style={ms.retryBtn}><T style={ms.retryTxt}>Retry</T></Pressable>
+            </View>
+          ) : stockLedger.length === 0 ? (
+            <View style={st.tabCenter}>
+              <Ionicons name="swap-vertical-outline" size={28} color={lux.inkFaint} />
+              <T style={st.tabEmpty}>No confirmed stock movements yet.</T>
+            </View>
+          ) : (
+            <View style={{ gap: 8 }}>
+              {stockLedger.map((m, i) => {
+                const mod = MOD_ROUTE[Number(m.ModuleUID ?? 0)];
+                const party = String(m.CustomerName || m.VendorName || '').trim();
+                return (
+                  <View key={`${m.TransUID}-${i}`} style={st.txCard}>
+                    <View style={[st.moveBadge, { backgroundColor: m.isOut ? lux.redTint : lux.sageTint }]}>
+                      <Ionicons name={m.isOut ? 'arrow-up-outline' : 'arrow-down-outline'} size={15} color={m.isOut ? lux.red : lux.emeraldDeep} />
+                    </View>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <T style={st.txTitle} numberOfLines={1}>{m.UniqueNumber || `#${m.TransUID}`} · {mod?.label ?? 'Move'}</T>
+                      <T style={st.txSub} numberOfLines={1}>{[party, fmtDate(m.TransDate, dateFmt)].filter(Boolean).join(' · ')}</T>
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 1 }}>
+                      <T style={[st.txAmt, { color: m.isOut ? lux.red : lux.emeraldDeep }]}>
+                        {m.isOut ? '−' : '+'}{fmtNum(m.qty)}
+                      </T>
+                      <T style={st.balSub}>Bal {fmtNum(m.balance)}</T>
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          )
+        )}
       </DetailSheet>
+
+      <ImageCarouselModal
+        visible={carouselOpen}
+        images={carouselImages}
+        title={carouselTitle}
+        intervalMs={3000}
+        onClose={() => setCarouselOpen(false)}
+      />
+
+      <ProductFilterSheet
+        visible={filterOpen}
+        value={filterState}
+        categories={categories}
+        onApply={(next) => {
+          setRows([]);
+          setTotal(0);
+          setLoading(true);
+          setFilterState(next);
+        }}
+        onClose={() => setFilterOpen(false)}
+      />
+
+      <ExportSheet
+        visible={exportOpen}
+        title="Export Products"
+        subtitle={`Current view: ${status}${debounced ? ` · "${debounced}"` : ''}`}
+        formats={['CSV', 'Excel']}
+        exporting={exporting}
+        onSelect={handleExport}
+        onClose={() => setExportOpen(false)}
+      />
 
       {!!session && (
         <ProductFormSheet
@@ -379,6 +885,7 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
           session={session}
           editUID={editUID}
           editData={editData}
+          cloneMode={cloneMode}
           onClose={() => setFormOpen(false)}
           onSaved={() => load(1, true)}
         />
@@ -388,11 +895,34 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
 }
 
 const st = StyleSheet.create({
+  hdrRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  hdrExportBtn: {
+    width: 38, height: 38, borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  hdrNewBtn: {
+    height: 38, paddingHorizontal: 13, borderRadius: 12,
+    backgroundColor: '#F6E7C1', flexDirection: 'row', alignItems: 'center', gap: 4,
+  },
+  hdrNewTxt: { fontFamily: font.bold, fontSize: 13, color: lux.heroMid },
+  mainTabWrap: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 2 },
+  mainTabScroll: { gap: 7, paddingRight: 10 },
+  mainTabPill: {
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+    paddingHorizontal: 13, paddingVertical: 7.5, borderRadius: 999,
+    backgroundColor: '#EAF0EC', borderWidth: 1, borderColor: '#D6E0DA',
+  },
+  mainTabPillOn: { backgroundColor: lux.heroMid, borderColor: lux.heroMid },
+  mainTabTxt: { fontFamily: font.bold, fontSize: 12, color: lux.inkSoft },
+  mainTabTxtOn: { color: '#FFFFFF' },
+
   card: {
     backgroundColor: lux.white, borderRadius: 17, paddingVertical: 11, paddingHorizontal: 13,
     flexDirection: 'row', alignItems: 'center', gap: 11, borderWidth: 1, borderColor: lux.line, ...luxShadow,
   },
-  iconTile: { width: 40, height: 40, borderRadius: 13, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  iconTile: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  thumbTile: { width: 42, height: 42, borderRadius: 13, backgroundColor: lux.surfaceSoft, borderWidth: 1, borderColor: lux.line, flexShrink: 0 },
   body: { flex: 1, minWidth: 0, gap: 3 },
   line: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   name: { flex: 1, fontSize: 13.5, fontFamily: font.bold, color: lux.ink },
@@ -402,9 +932,34 @@ const st = StyleSheet.create({
   pillTxt: { fontSize: 9.5, fontFamily: font.bold },
   line3: { marginTop: 2, paddingTop: 5, borderTopWidth: 1, borderTopColor: '#F0F3F0' },
   priceTxt: { flex: 1, fontSize: 10.5, fontFamily: font.semi, color: lux.inkSoft },
+
+  tabBar: { flexDirection: 'row', gap: 6, marginTop: 10 },
+  tabPill: {
+    flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5,
+    height: 34, borderRadius: 10, backgroundColor: '#E3ECE6',
+  },
+  tabPillOn: { backgroundColor: lux.heroMid },
+  tabTxt: { fontFamily: font.bold, fontSize: 11.5, color: lux.inkSoft },
+  tabTxtOn: { color: '#FFFFFF' },
+  tabCenter: { alignItems: 'center', justifyContent: 'center', paddingVertical: 32, gap: 8 },
+  tabErr: { fontFamily: font.med, fontSize: 12.5, color: lux.red, textAlign: 'center' },
+  tabEmpty: { fontFamily: font.med, fontSize: 12.5, color: lux.inkMuted, textAlign: 'center' },
+
+  txCard: {
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    backgroundColor: lux.white, borderRadius: 13, padding: 11,
+    borderWidth: 1, borderColor: lux.line,
+  },
+  moveBadge: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  txTitle: { fontFamily: font.bold, fontSize: 12.5, color: lux.ink },
+  txSub: { fontFamily: font.med, fontSize: 11, color: lux.inkMuted },
+  txAmt: { fontFamily: font.bold, fontSize: 13, color: lux.ink },
+  balSub: { fontFamily: font.med, fontSize: 10, color: lux.inkMuted },
+
   varRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 4 },
   varDiv: { borderTopWidth: 1, borderTopColor: '#F0F3F0', paddingTop: 8, marginTop: 4 },
   varName: { flex: 1, fontFamily: font.semi, fontSize: 13, color: lux.ink },
   varQty: { fontFamily: font.bold, fontSize: 13.5 },
-  delBtn: { width: 46, height: 46, borderRadius: 13, backgroundColor: lux.redTint, borderWidth: 1, borderColor: '#F4CBD5', alignItems: 'center', justifyContent: 'center' },
+  delBtn: { width: 44, height: 46, borderRadius: 13, backgroundColor: lux.redTint, borderWidth: 1, borderColor: '#F4CBD5', alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 44, height: 46, borderRadius: 13, backgroundColor: lux.sageTint, borderWidth: 1, borderColor: '#CBE0D5', alignItems: 'center', justifyContent: 'center' },
 });

@@ -8,7 +8,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, router } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform,
@@ -28,6 +27,7 @@ import {
   previewInvoiceNumber, round2, todayYmd,
 } from '@/lib/invoiceKit';
 import { ModuleHeader } from '@/lib/ModuleUI';
+import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 
 export type TransFormKind = 'quotation' | 'purchase';
@@ -337,7 +337,6 @@ export function TransFormScreen({ kind }: { kind: TransFormKind }) {
 
   return (
     <View style={st.root}>
-      <StatusBar style="light" />
       <Stack.Screen options={{ headerShown: false }} />
 
       <ModuleHeader
@@ -348,7 +347,7 @@ export function TransFormScreen({ kind }: { kind: TransFormKind }) {
 
       {loading ? (
         <View style={st.center}>
-          <ActivityIndicator size="large" color={lux.emerald} />
+          <BrandLoader message="Loading records…" />
           <T style={st.loadingTxt}>Preparing form…</T>
         </View>
       ) : loadError ? (
@@ -694,7 +693,7 @@ function VendorPickerSheet({ visible, onClose, onSelect, selectedId, session }: 
       </View>
       {loading ? (
         <View style={{ paddingVertical: 28, alignItems: 'center' }}>
-          <ActivityIndicator color={lux.emerald} />
+          <BrandLoader message="Searching vendors…" size={44} />
         </View>
       ) : (
         <FlatList
