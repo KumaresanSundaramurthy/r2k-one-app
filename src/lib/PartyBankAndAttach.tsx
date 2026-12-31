@@ -3,18 +3,17 @@
  * for Customer & Vendor forms (aligned with CI3 & NestJS limits:
  * max 3 images, 3 MB total, JPEG / PNG / GIF).
  */
-import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import React, { useState } from 'react';
 import {
-  Alert, Image, Modal, Pressable, ScrollView, StyleSheet, View,
+  Alert, Image, Modal, StyleSheet,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LocalUploadFile } from '@/lib/api';
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { FormField, FormSectionCard } from '@/lib/MasterFormSheet';
 import { T } from '@/lib/T';
+import { Ionicons, Pressable, SafeAreaView, ScrollView, View } from '@/lib/ThemeUI';
 
 /* ── Types ── */
 export type BankRow = {

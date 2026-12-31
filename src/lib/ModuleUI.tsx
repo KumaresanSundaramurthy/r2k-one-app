@@ -5,18 +5,17 @@
  * SearchFilterRow, StatsRibbon, FilterSheet) and every module screen in the
  * app updates immediately.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Animated, Dimensions, Easing, Modal, PanResponder, Pressable, ScrollView, StyleSheet, TextInput, View,
+  Animated, Dimensions, Easing, Modal, PanResponder, StyleSheet,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { compactInr } from '@/lib/invoiceKit';
 import { T } from '@/lib/T';
+import { AnimatedView, Ionicons, KEEP_DARK, KEEP_GOLD, Pressable, SafeAreaView, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 /* ── Shared status pill colors ── */
 export function statusPillTone(label: string): { bg: string; fg: string; dot: string } {
@@ -114,7 +113,7 @@ export function ModuleHeader({
               accessibilityRole="button"
               accessibilityLabel={actionAccessibilityLabel ?? actionLabel}
             >
-              {!!actionIcon && <Ionicons name={actionIcon as never} size={16} color={lux.heroMid} />}
+              {!!actionIcon && <Ionicons name={actionIcon as never} size={16} color={KEEP_DARK} />}
               <T style={st.actionTxt}>{actionLabel}</T>
             </Pressable>
           ) : badgeIcon ? (
@@ -513,7 +512,7 @@ export function FilterSheet({
         <Animated.View style={[StyleSheet.absoluteFill, st.modalBackdrop, backdropStyle]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={dismiss} />
         </Animated.View>
-        <Animated.View style={[st.filterSheet, sheetStyle]}>
+        <AnimatedView style={[st.filterSheet, sheetStyle]}>
           <View style={st.fsHeadBand} collapsable={false} {...panHandlers}>
             <View style={st.sheetHandle} />
             <View style={st.fsHead}>
@@ -546,7 +545,7 @@ export function FilterSheet({
               </Pressable>
             </View>
           </SafeAreaView>
-        </Animated.View>
+        </AnimatedView>
       </View>
     </Modal>
   );
@@ -676,10 +675,10 @@ export const moduleStyles = StyleSheet.create({
 const st = StyleSheet.create({
   /* ModuleHeader */
   heroHeader: {
-    borderBottomLeftRadius: 26,
-    borderBottomRightRadius: 26,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
     paddingHorizontal: 16,
-    paddingBottom: 18,
+    paddingBottom: 12,
     overflow: 'hidden',
     borderBottomWidth: 1,
     borderBottomColor: lux.heroBorder,
@@ -694,11 +693,11 @@ const st = StyleSheet.create({
     borderRadius: 80,
     backgroundColor: 'rgba(52, 211, 153, 0.14)',
   },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingTop: 10 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 11, paddingTop: 6 },
   backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 13,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     backgroundColor: 'rgba(255, 255, 255, 0.10)',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.16)',
@@ -706,24 +705,24 @@ const st = StyleSheet.create({
     justifyContent: 'center',
   },
   titleWrap: { flex: 1, minWidth: 0 },
-  title: { fontFamily: font.serif, fontSize: 30, lineHeight: 34, color: '#FFFFFF', letterSpacing: -0.5 },
-  titleMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  title: { fontFamily: font.serif, fontSize: 26, lineHeight: 30, color: '#FFFFFF', letterSpacing: -0.4 },
+  titleMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 1 },
   titleMetaDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: lux.emeraldBright },
   titleMeta: { fontFamily: font.med, fontSize: 11.5, color: lux.gold, letterSpacing: 0.2 },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 14,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: lux.gold,
+    paddingHorizontal: 13,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: KEEP_GOLD,
   },
-  actionTxt: { fontFamily: font.bold, fontSize: 13, color: lux.heroMid },
+  actionTxt: { fontFamily: font.bold, fontSize: 12.5, color: KEEP_DARK },
   modIconBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     backgroundColor: 'rgba(200, 169, 107, 0.14)',
     borderWidth: 1,
     borderColor: lux.heroBorder,
@@ -767,13 +766,13 @@ const st = StyleSheet.create({
     height: 18,
     borderRadius: 9,
     paddingHorizontal: 4,
-    backgroundColor: lux.gold,
+    backgroundColor: KEEP_GOLD,
     borderWidth: 2,
     borderColor: lux.canvas,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  filterBadgeTxt: { fontFamily: font.bold, fontSize: 9.5, color: lux.heroMid },
+  filterBadgeTxt: { fontFamily: font.bold, fontSize: 9.5, color: KEEP_DARK },
 
   /* ActiveFilterBar */
   activeRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 16 },

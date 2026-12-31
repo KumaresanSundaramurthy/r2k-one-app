@@ -1,23 +1,26 @@
-import { DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold } from '@expo-google-fonts/dm-sans';
+import {
+  DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold } from '@expo-google-fonts/dm-sans';
 import { InstrumentSerif_400Regular } from '@expo-google-fonts/instrument-serif';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider, router, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 import { useEffect } from 'react';
-import { StyleSheet, View, useColorScheme } from 'react-native';
+import { StyleSheet,
+} from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar, setStatusBarStyle } from 'expo-status-bar';
 
 import { AuthProvider, useAuth } from '@/lib/auth';
 import { BrandLoader } from '@/lib/BrandLoader';
+import { PreferencesProvider, usePreferences } from '@/lib/preferences';
 import { ToastProvider } from '@/lib/Toast';
-import { colors } from '@/lib/theme';
+import { View } from '@/lib/ThemeUI';
 
 SplashScreen.preventAutoHideAsync();
 
 function Gate() {
   const { ready, session } = useAuth();
-  const scheme = useColorScheme();
+  const { isDark, colors: prefColors } = usePreferences();
   const pathname = usePathname();
 
   /* App fonts load ONCE at the root — every entry path (login or straight to
@@ -45,7 +48,7 @@ function Gate() {
   const statusStyle: 'dark' | 'light' = (!ready || !fontsLoaded || !session)
     ? 'light'
     : (isHome || pathname.startsWith('/product/'))
-      ? 'dark'
+      ? prefColors.statusBar
       : 'light';
 
   useEffect(() => {
@@ -62,9 +65,9 @@ function Gate() {
   }
 
   return (
-    <ThemeProvider value={scheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
       <StatusBar style={statusStyle} animated />
-      <Stack screenOptions={{ headerShown: false }}>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: prefColors.canvas } }}>
         <Stack.Screen name="login" />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="product/[uid]" options={{ headerShown: true, title: 'Item', headerBackTitle: 'Stock' }} />
@@ -78,7 +81,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ToastProvider>
         <AuthProvider>
-          <Gate />
+          <PreferencesProvider>
+            <Gate />
+          </PreferencesProvider>
         </AuthProvider>
       </ToastProvider>
     </SafeAreaProvider>

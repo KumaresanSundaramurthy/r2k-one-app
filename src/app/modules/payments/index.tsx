@@ -1,11 +1,10 @@
 /**
  * Payments module screen — unified money in / out ledger built on `@/lib/ModuleUI`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import { PaymentRow, TransFilter, getPaymentPage, getPaymentStats } from '@/lib/api';
@@ -21,6 +20,7 @@ import {
 import { BrandLoader } from '@/lib/BrandLoader';
 import { DetailHeroCard, DetailInfoRow, DetailSection, DetailSheet } from '@/lib/DetailSheet';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 type PayTab = 'All' | 'In' | 'Out' | 'Cash' | 'Bank';
 const DATE_OPTIONS: SheetOption[] = PRESET_GROUPS

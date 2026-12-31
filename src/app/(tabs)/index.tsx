@@ -1,9 +1,7 @@
-import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, Image } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Image, Platform, RefreshControl, StyleSheet } from 'react-native';
 
 import {
   getKpis, getOrganisationDetails, getPendingCounts, getRecentTransactions, getStats,
@@ -12,7 +10,9 @@ import {
 import { fmtMoney, fmtNum, font, greeting, lux as baseLux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { ProcessingOverlay } from '@/lib/BrandLoader';
+import { type AppPalette, usePreferences } from '@/lib/preferences';
 import { T } from '@/lib/T';
+import { Ionicons, KEEP_WHITE, Pressable, SafeAreaView, ScrollView, View } from '@/lib/ThemeUI';
 import { Pill, Reveal, Skeleton, Tap } from '@/lib/ui';
 import { canViewModule } from '@/lib/useModuleAccess';
 
@@ -56,6 +56,7 @@ const TX_ICON: Record<string, { name: string; bg: string; fg: string }> = {
 
 export default function Dashboard() {
   const { session } = useAuth();
+  const { colors: prefColors, isDark } = usePreferences();
   const [kpis, setKpis] = useState<Kpis | null>(null);
   const [pending, setPending] = useState<Record<string, number> | null>(null);
   const [recent, setRecent] = useState<RecentTx[] | null>(null);
@@ -123,8 +124,13 @@ export default function Dashboard() {
     : null;
   const lowStockCount = stock ? Number(stock.lowStockCount ?? 0) : null;
 
+  const iconBg = (lightBg: string) => (isDark ? 'rgba(255,255,255,0.08)' : lightBg);
+  const accentGreen = isDark ? '#6EE7B7' : lux.emerald;
+  const accentAmber = isDark ? '#FBBF24' : lux.amber;
+  const accentRed = isDark ? '#FDA4AF' : lux.red;
+
   return (
-    <View style={st.root}>
+    <View style={[st.root, { backgroundColor: prefColors.canvas }]}>
       <SafeAreaView edges={['top']} style={st.safe}>
         <ScrollView
           showsVerticalScrollIndicator={false}
@@ -133,7 +139,7 @@ export default function Dashboard() {
             <RefreshControl
               refreshing={refreshing}
               onRefresh={() => load(true)}
-              tintColor={lux.emerald}
+              tintColor={accentGreen}
               colors={[lux.emerald]}
             />
           }
@@ -142,11 +148,11 @@ export default function Dashboard() {
           <Reveal>
             <View style={st.head}>
               <View style={st.headLeft}>
-                <T style={st.hello}>{greeting()},</T>
-                <T style={st.name} numberOfLines={1}>{first}.</T>
+                <T style={[st.hello, isDark && { color: lux.gold }]}>{greeting()},</T>
+                <T style={[st.name, { color: prefColors.ink }]} numberOfLines={1}>{first}.</T>
                 <View style={st.metaRow}>
-                  <View style={st.metaDot} />
-                  <T style={st.date} numberOfLines={1}>
+                  <View style={[st.metaDot, isDark && { backgroundColor: accentGreen }]} />
+                  <T style={[st.date, { color: prefColors.inkMuted }]} numberOfLines={1}>
                     {dateStr}{session?.Org.OrgName ? `  ·  ${session.Org.OrgName}` : ''}
                   </T>
                 </View>
@@ -267,49 +273,62 @@ export default function Dashboard() {
           </Reveal>
 
           {/* Business Pulse — Cash Flow Cockpit + 3 Tappable Live Cards */}
-          <LuxSection title="Business pulse" action="Reports" onAction={() => router.push('/modules/reports' as any)} />
+          <LuxSection
+            title="Business pulse"
+            action="Reports"
+            onAction={() => router.push('/modules/reports' as any)}
+            colors={prefColors}
+            isDark={isDark}
+          />
 
-          <View style={st.cashCard}>
+          <View style={[st.cashCard, { backgroundColor: prefColors.surface, borderColor: prefColors.cardBorder }]}>
             <View style={st.cashRow}>
               <Pressable onPress={() => router.push('/modules/customers' as any)} style={st.cashSide}>
                 <View style={st.cashLabelRow}>
-                  <View style={[st.cashDot, { backgroundColor: lux.emerald }]} />
-                  <T style={st.cashLabel}>To collect</T>
+                  <View style={[st.cashDot, { backgroundColor: accentGreen }]} />
+                  <T style={[st.cashLabel, { color: prefColors.inkSoft }]}>To collect</T>
                 </View>
-                <T style={[st.cashAmt, { color: lux.emerald }]} numberOfLines={1}>
+                <T style={[st.cashAmt, { color: accentGreen }]} numberOfLines={1}>
                   {kpis ? `₹${fmtMoney(receivable)}` : '—'}
                 </T>
-                <T style={st.cashSub}>Customers owe you</T>
+                <T style={[st.cashSub, { color: prefColors.inkMuted }]}>Customers owe you</T>
               </Pressable>
 
-              <View style={st.cashDividerV} />
+              <View style={[st.cashDividerV, { backgroundColor: prefColors.line }]} />
 
               <Pressable onPress={() => router.push('/modules/vendors' as any)} style={[st.cashSide, st.cashSideRight]}>
                 <View style={st.cashLabelRowRight}>
-                  <T style={st.cashLabel}>To pay</T>
-                  <View style={[st.cashDot, { backgroundColor: lux.amber }]} />
+                  <T style={[st.cashLabel, { color: prefColors.inkSoft }]}>To pay</T>
+                  <View style={[st.cashDot, { backgroundColor: accentAmber }]} />
                 </View>
-                <T style={[st.cashAmt, { color: lux.amber }]} numberOfLines={1}>
+                <T style={[st.cashAmt, { color: accentAmber }]} numberOfLines={1}>
                   {kpis ? `₹${fmtMoney(payable)}` : '—'}
                 </T>
-                <T style={st.cashSub}>You owe suppliers</T>
+                <T style={[st.cashSub, { color: prefColors.inkMuted }]}>You owe suppliers</T>
               </Pressable>
             </View>
 
             {/* Proportional visual split bar */}
-            <View style={st.splitTrack}>
-              <View style={[st.splitCollect, { width: `${collectShare}%` }]} />
-              <View style={st.splitPay} />
+            <View style={[st.splitTrack, isDark && { backgroundColor: 'rgba(251,191,36,0.18)' }]}>
+              <View style={[st.splitCollect, { width: `${collectShare}%`, backgroundColor: isDark ? '#34D399' : lux.emerald }]} />
+              <View style={[st.splitPay, isDark && { backgroundColor: accentAmber }]} />
             </View>
 
             <View style={st.cashFoot}>
-              <View style={[st.netPill, netBalance >= 0 ? st.netPillPos : st.netPillNeg]}>
+              <View
+                style={[
+                  st.netPill,
+                  netBalance >= 0
+                    ? { backgroundColor: isDark ? 'rgba(52,211,153,0.14)' : lux.emeraldTint }
+                    : { backgroundColor: isDark ? 'rgba(251,191,36,0.14)' : lux.amberTint },
+                ]}
+              >
                 <Ionicons
                   name={netBalance >= 0 ? 'trending-up-outline' : 'trending-down-outline'}
                   size={13}
-                  color={netBalance >= 0 ? lux.emerald : lux.amber}
+                  color={netBalance >= 0 ? accentGreen : accentAmber}
                 />
-                <T style={[st.netPillTxt, { color: netBalance >= 0 ? lux.emerald : lux.amber }]}>
+                <T style={[st.netPillTxt, { color: netBalance >= 0 ? accentGreen : accentAmber }]}>
                   {kpis
                     ? netBalance >= 0
                       ? `Net +₹${fmtMoney(netBalance)} in your favour`
@@ -325,44 +344,47 @@ export default function Dashboard() {
             <MiniPulseCard
               label="Today buy"
               icon="cart-outline"
-              tint={lux.slateTint}
-              fg={lux.slate}
+              tint={iconBg(lux.slateTint)}
+              fg={isDark ? '#93C5FD' : lux.slate}
               value={kpis ? `₹${fmtMoney(Number(kpis.TodayPurchases.total ?? 0))}` : '—'}
               sub={kpis ? `${kpis.TodayPurchases.count} bills` : 'loading'}
               onPress={() => router.push('/modules/purchase' as any)}
+              colors={prefColors}
             />
             <MiniPulseCard
               label="Low stock"
               icon="alert-circle-outline"
-              tint={lowStockCount && lowStockCount > 0 ? lux.redTint : lux.emeraldTint}
-              fg={lowStockCount && lowStockCount > 0 ? lux.red : lux.emerald}
+              tint={iconBg(lowStockCount && lowStockCount > 0 ? lux.redTint : lux.emeraldTint)}
+              fg={lowStockCount && lowStockCount > 0 ? accentRed : accentGreen}
               value={lowStockCount !== null ? fmtNum(lowStockCount) : '—'}
               sub={lowStockCount && lowStockCount > 0 ? 'reorder' : 'all healthy'}
               onPress={() => router.push('/modules/products' as any)}
+              colors={prefColors}
             />
             <MiniPulseCard
               label="Pending"
               icon="time-outline"
-              tint={pendingTotal && pendingTotal > 0 ? lux.amberTint : lux.surfaceSoft}
-              fg={pendingTotal && pendingTotal > 0 ? lux.amber : lux.inkMuted}
+              tint={iconBg(pendingTotal && pendingTotal > 0 ? lux.amberTint : lux.surfaceSoft)}
+              fg={pendingTotal && pendingTotal > 0 ? accentAmber : prefColors.inkMuted}
               value={pendingTotal !== null ? fmtNum(pendingTotal) : '—'}
               sub="open docs"
               onPress={() => router.push('/modules/invoices' as any)}
+              colors={prefColors}
             />
           </View>
 
           {/* Quick Actions — Full-Width Role-Aware Strip */}
           {(() => {
             const qaItems = [
-              { key: 'products', icon: 'pricetag-outline', label: 'Products', tint: lux.emeraldTint, fg: lux.emerald, perm: ['products', 'inventory'], href: '/modules/products' },
-              { key: 'moves', icon: 'swap-vertical-outline', label: 'Moves', tint: lux.slateTint, fg: lux.slate, perm: ['stockmovements', 'inventory', 'products'], href: '/moves' },
-              { key: 'customers', icon: 'people-outline', label: 'Customers', tint: lux.tealTint, fg: lux.teal, perm: ['customers'], href: '/modules/customers' },
-              { key: 'payments', icon: 'card-outline', label: 'Payments', tint: lux.amberTint, fg: lux.amber, perm: ['payments'], href: '/modules/payments' },
+              { key: 'products', icon: 'pricetag-outline', label: 'Products', tint: iconBg(lux.emeraldTint), fg: accentGreen, perm: ['products', 'inventory'], href: '/modules/products' },
+              { key: 'moves', icon: 'swap-vertical-outline', label: 'Moves', tint: iconBg(lux.slateTint), fg: isDark ? '#93C5FD' : lux.slate, perm: ['stockmovements', 'inventory', 'products'], href: '/moves' },
+              { key: 'customers', icon: 'people-outline', label: 'Customers', tint: iconBg(lux.tealTint), fg: isDark ? '#5EEAD4' : lux.teal, perm: ['customers'], href: '/modules/customers' },
+              { key: 'payments', icon: 'card-outline', label: 'Payments', tint: iconBg(lux.amberTint), fg: accentAmber, perm: ['payments'], href: '/modules/payments' },
             ].filter((q) => canViewModule(session, q.perm));
             if (qaItems.length === 0) return null;
             return (
               <>
-                <LuxSection title="Quick actions" />
+                <LuxSection title="Quick actions" colors={prefColors} isDark={isDark} />
                 <Reveal delay={90}>
                   <View style={st.actions}>
                     {qaItems.map((q) => (
@@ -373,6 +395,7 @@ export default function Dashboard() {
                         tint={q.tint}
                         fg={q.fg}
                         onPress={() => router.push(q.href as any)}
+                        colors={prefColors}
                       />
                     ))}
                   </View>
@@ -382,11 +405,17 @@ export default function Dashboard() {
           })()}
 
           {/* Recent Transactions */}
-          <LuxSection title="Jump back in" action="View all" onAction={() => router.push('/moves')} />
+          <LuxSection
+            title="Jump back in"
+            action="View all"
+            onAction={() => router.push('/moves')}
+            colors={prefColors}
+            isDark={isDark}
+          />
           <Reveal delay={110}>
-            <View style={st.recentCard}>
+            <View style={[st.recentCard, { backgroundColor: prefColors.surface, borderColor: prefColors.cardBorder }]}>
               {!recent && !refreshing && Array.from({ length: 4 }).map((_, i) => (
-                <View key={i} style={[st.recentSkeleton, i > 0 && st.txDivided]}>
+                <View key={i} style={[st.recentSkeleton, i > 0 && [st.txDivided, { borderTopColor: prefColors.line }]]}>
                   <Skeleton w={38} h={38} r={12} />
                   <View style={st.skelCol}>
                     <Skeleton w="55%" h={13} />
@@ -397,19 +426,20 @@ export default function Dashboard() {
               ))}
               {(recent ?? []).slice(0, 6).map((t, i) => {
                 const meta = TX_ICON[t.TransType] ?? { name: 'document-text-outline', bg: lux.surfaceSoft, fg: lux.inkMuted };
-                const tone = DOC_TONE[t.DocStatus] ?? DOC_TONE.Draft;
+                const baseTone = DOC_TONE[t.DocStatus] ?? DOC_TONE.Draft;
+                const tone = isDark ? { bg: 'rgba(255,255,255,0.08)', fg: baseTone.fg === lux.inkMuted ? prefColors.inkSoft : baseTone.fg } : baseTone;
                 return (
                   <Pressable key={`${t.UniqueNumber}-${i}`} onPress={() => router.push('/moves')}>
-                    <View style={[st.tx, i > 0 && st.txDivided]}>
-                      <View style={[st.txIcon, { backgroundColor: meta.bg }]}>
-                        <Ionicons name={meta.name as never} size={18} color={meta.fg} />
+                    <View style={[st.tx, i > 0 && [st.txDivided, { borderTopColor: prefColors.line }]]}>
+                      <View style={[st.txIcon, { backgroundColor: iconBg(meta.bg) }]}>
+                        <Ionicons name={meta.name as never} size={18} color={isDark && meta.fg === lux.inkMuted ? prefColors.inkSoft : meta.fg} />
                       </View>
                       <View style={st.txMain}>
-                        <T style={st.txParty} numberOfLines={1}>{t.Name || t.TransType}</T>
-                        <T style={st.txMeta}>{t.UniqueNumber} · {String(t.TransDate ?? '').slice(0, 10)}</T>
+                        <T style={[st.txParty, { color: prefColors.ink }]} numberOfLines={1}>{t.Name || t.TransType}</T>
+                        <T style={[st.txMeta, { color: prefColors.inkMuted }]}>{t.UniqueNumber} · {String(t.TransDate ?? '').slice(0, 10)}</T>
                       </View>
                       <View style={st.txRight}>
-                        <T style={st.txAmt}>₹{fmtMoney(Number(t.NetAmount))}</T>
+                        <T style={[st.txAmt, { color: prefColors.ink }]}>₹{fmtMoney(Number(t.NetAmount))}</T>
                         <Pill text={String(t.DocStatus)} tone={tone} />
                       </View>
                     </View>
@@ -417,12 +447,12 @@ export default function Dashboard() {
                 );
               })}
               {recent && recent.length === 0 && (
-                <T style={st.empty}>No transactions yet this year.</T>
+                <T style={[st.empty, { color: prefColors.inkMuted }]}>No transactions yet this year.</T>
               )}
             </View>
           </Reveal>
 
-          <T style={st.footer}>Rishika 2K Enterprises · {session?.Org.OrgName || 'R2K ERP'}</T>
+          <T style={[st.footer, { color: prefColors.inkMuted }]}>Rishika 2K Enterprises · {session?.Org.OrgName || 'R2K ERP'}</T>
         </ScrollView>
       </SafeAreaView>
       <ProcessingOverlay visible={refreshing && !kpis && !recent} message="Loading dashboard…" />
@@ -432,14 +462,19 @@ export default function Dashboard() {
 
 /* ── Local Luxury Components ── */
 
-function LuxSection({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
+function LuxSection({
+  title, action, onAction, colors, isDark,
+}: {
+  title: string; action?: string; onAction?: () => void; colors: AppPalette; isDark: boolean;
+}) {
+  const accent = isDark ? '#6EE7B7' : lux.emerald;
   return (
     <View style={st.secRow}>
-      <T style={st.secTitle}>{title}</T>
+      <T style={[st.secTitle, { color: colors.ink }]}>{title}</T>
       {action && onAction && (
         <Pressable onPress={onAction} hitSlop={8} style={st.secActionBtn} accessibilityRole="button">
-          <T style={st.secAction}>{action}</T>
-          <Ionicons name="chevron-forward" size={13} color={lux.emerald} />
+          <T style={[st.secAction, { color: accent }]}>{action}</T>
+          <Ionicons name="chevron-forward" size={13} color={accent} />
         </Pressable>
       )}
     </View>
@@ -467,7 +502,7 @@ function CompareBar({
 }
 
 function MiniPulseCard({
-  label, icon, tint, fg, value, sub, onPress,
+  label, icon, tint, fg, value, sub, onPress, colors,
 }: {
   label: string;
   icon: string;
@@ -476,31 +511,48 @@ function MiniPulseCard({
   value: string;
   sub: string;
   onPress: () => void;
+  colors: AppPalette;
 }) {
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [st.pulseCard, pressed && { opacity: 0.85 }]}>
+    <Pressable
+      onPress={onPress}
+      style={({ pressed }) => [
+        st.pulseCard,
+        { backgroundColor: colors.surface, borderColor: colors.cardBorder },
+        pressed && { opacity: 0.85 },
+      ]}
+    >
       <View style={[st.pulseIcon, { backgroundColor: tint }]}>
         <Ionicons name={icon as never} size={15} color={fg} />
       </View>
-      <T style={st.pulseLbl} numberOfLines={1}>{label}</T>
-      <T style={st.pulseVal} numberOfLines={1} adjustsFontSizeToFit>{value}</T>
-      <T style={st.pulseSub} numberOfLines={1}>{sub}</T>
+      <T style={[st.pulseLbl, { color: colors.inkMuted }]} numberOfLines={1}>{label}</T>
+      <T style={[st.pulseVal, { color: colors.ink }]} numberOfLines={1} adjustsFontSizeToFit>{value}</T>
+      <T style={[st.pulseSub, { color: colors.inkMuted }]} numberOfLines={1}>{sub}</T>
     </Pressable>
   );
 }
 
-function QuickAction({ icon, label, tint, fg, onPress }: { icon: string; label: string; tint: string; fg: string; onPress: () => void }) {
+function QuickAction({
+  icon, label, tint, fg, onPress, colors,
+}: {
+  icon: string; label: string; tint: string; fg: string; onPress: () => void; colors: AppPalette;
+}) {
   return (
     <Pressable
       onPress={onPress}
-      style={({ pressed }) => [st.qaWrap, st.qa, pressed && { opacity: 0.84, transform: [{ scale: 0.96 }] }]}
+      style={({ pressed }) => [
+        st.qaWrap,
+        st.qa,
+        { backgroundColor: colors.surface, borderColor: colors.cardBorder },
+        pressed && { opacity: 0.84, transform: [{ scale: 0.96 }] },
+      ]}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
       <View style={[st.qaIcon, { backgroundColor: tint }]}>
         <Ionicons name={icon as never} size={19} color={fg} />
       </View>
-      <T style={st.qaLbl} numberOfLines={1} adjustsFontSizeToFit>{label}</T>
+      <T style={[st.qaLbl, { color: colors.ink }]} numberOfLines={1} adjustsFontSizeToFit>{label}</T>
     </Pressable>
   );
 }
@@ -531,7 +583,7 @@ const st = StyleSheet.create({
     ...cardShadow,
   },
   avatarLogoWrap: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: KEEP_WHITE,
     borderColor: lux.line,
     padding: 4,
   },

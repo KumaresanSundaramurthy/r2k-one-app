@@ -2,10 +2,9 @@
  * Credit Notes tab for the Invoices module (matches CI3 `getCreditNotesList`,
  * `cancelCreditNote`, `deleteCreditNote`).
  */
-import { Ionicons } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, Alert, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import {
@@ -23,6 +22,7 @@ import {
 } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
 import { useToast } from '@/lib/Toast';
+import { FlatList, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 export function CreditNotesTab({
   session,

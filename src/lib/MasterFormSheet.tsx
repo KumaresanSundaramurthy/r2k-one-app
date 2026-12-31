@@ -6,18 +6,16 @@
  * Elevated white `FormSectionCard` containers float clearly on a soft sage-ivory
  * canvas so every section stands apart cleanly on mobile.
  */
-import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Keyboard, KeyboardAvoidingView, Modal, Platform,
-  Pressable, ScrollView, StyleSheet, TextInput, View,
+  ActivityIndicator, Animated, Keyboard, KeyboardAvoidingView, Modal, Platform, StyleSheet,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { ProcessingOverlay } from '@/lib/BrandLoader';
 import { useBottomSheetMotion } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
+import { AnimatedView, Ionicons, Pressable, SafeAreaView, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 export function MasterFormSheet({
   visible,
@@ -57,7 +55,7 @@ export function MasterFormSheet({
     <Modal visible={modalVisible} transparent animationType="none" statusBarTranslucent onRequestClose={dismiss}>
       <KeyboardAvoidingView style={st.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Animated.View style={[StyleSheet.absoluteFill, st.backdrop, backdropStyle]} />
-        <Animated.View style={[st.sheet, sheetStyle]}>
+        <AnimatedView style={[st.sheet, sheetStyle]}>
           {/* Soft-Sage Header Band */}
           <View style={st.headBand} collapsable={false} {...panHandlers}>
             <View style={st.handleHit}>
@@ -99,7 +97,7 @@ export function MasterFormSheet({
               </View>
             </SafeAreaView>
           )}
-        </Animated.View>
+        </AnimatedView>
       </KeyboardAvoidingView>
       <ProcessingOverlay visible={saving} message="Saving changes…" />
     </Modal>
@@ -173,6 +171,8 @@ export function FormField({
   suffix,
   hint,
   maxLength,
+  editable = true,
+  secureTextEntry = false,
 }: {
   label: string;
   value: string;
@@ -187,6 +187,8 @@ export function FormField({
   suffix?: string;
   hint?: string;
   maxLength?: number;
+  editable?: boolean;
+  secureTextEntry?: boolean;
 }) {
   const hasAddon = !multiline && (!!prefix || !!suffix);
 
@@ -212,6 +214,8 @@ export function FormField({
             keyboardType={keyboardType}
             autoCapitalize={autoCapitalize}
             maxLength={maxLength}
+            editable={editable}
+            secureTextEntry={secureTextEntry}
             style={st.addonInput}
           />
           {!!suffix && (
@@ -228,6 +232,8 @@ export function FormField({
           placeholderTextColor={lux.inkFaint}
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
+          editable={editable}
+          secureTextEntry={secureTextEntry}
           multiline={multiline}
           maxLength={maxLength}
           style={[st.input, multiline && st.inputMulti]}

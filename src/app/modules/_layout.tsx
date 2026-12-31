@@ -1,20 +1,22 @@
 import { Stack } from 'expo-router';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
-import { app } from '@/lib/appTheme';
+import { usePreferences } from '@/lib/preferences';
 import RainbowFooter from '@/lib/RainbowFooter';
+import { View } from '@/lib/ThemeUI';
 
 /* Shared stack navigator for all module screens with persistent bottom quick menu. */
 export default function ModulesLayout() {
+  const { colors } = usePreferences();
   return (
-    <View style={st.wrap}>
+    <View style={[st.wrap, { backgroundColor: colors.canvas }]}>
       <Stack
         screenOptions={{
           headerShown: true,
-          headerStyle: { backgroundColor: app.canvas },
-          headerTintColor: app.ink,
+          headerStyle: { backgroundColor: colors.canvas },
+          headerTintColor: colors.ink,
           headerShadowVisible: false,
-          contentStyle: { backgroundColor: app.canvas },
+          contentStyle: { backgroundColor: colors.canvas },
         }}
       />
       <RainbowFooter />
@@ -23,5 +25,5 @@ export default function ModulesLayout() {
 }
 
 const st = StyleSheet.create({
-  wrap: { flex: 1, backgroundColor: app.canvas },
+  wrap: { flex: 1 },
 });

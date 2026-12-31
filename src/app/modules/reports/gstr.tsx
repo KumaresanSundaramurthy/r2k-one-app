@@ -1,10 +1,10 @@
 /**
  * GSTR-3B Summary report screen — Outward tax, ITC & net GST liability.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, StyleSheet,
+} from 'react-native';
 
 import { getGstr3b } from '@/lib/api';
 import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/auth';
 import { ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { Ionicons, Pressable, ScrollView, View } from '@/lib/ThemeUI';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 

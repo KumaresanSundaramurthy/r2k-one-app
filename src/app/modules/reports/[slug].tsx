@@ -2,11 +2,10 @@
  * Single dynamic viewer powering all CI3 reports without custom screens.
  * Configured purely by `REPORT_BY_SLUG[slug]` in `@/lib/reportCatalog`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View,
+  ActivityIndicator, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import { fetchReportEndpoint } from '@/lib/api';
@@ -20,6 +19,7 @@ import {
 import { REPORT_BY_SLUG } from '@/lib/reportCatalog';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, Pressable, ScrollView, View } from '@/lib/ThemeUI';
 
 const PERIODS: DatePreset[] = ['this_month', 'previous_month', 'last_30_days', 'current_fy', 'this_year'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

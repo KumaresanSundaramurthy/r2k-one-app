@@ -1,10 +1,10 @@
 /**
  * Journal Entries screen — built on `@/lib/ModuleUI` & `@/lib/appTheme`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, StyleSheet,
+} from 'react-native';
 
 import { getJournalListPage } from '@/lib/api';
 import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
@@ -13,6 +13,7 @@ import { fmtDate } from '@/lib/datePresets';
 import { ModuleEmptyState, ModuleHeader, SearchFilterRow, moduleStyles as ms } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 export default function JournalsScreen() {
   const { session } = useAuth();

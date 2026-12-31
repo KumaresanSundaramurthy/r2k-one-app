@@ -1,11 +1,10 @@
 /**
  * Other Income (Indirect Income) module screen — built on `@/lib/ModuleUI`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import { IndirectIncomeRow, InvoiceSummaryStat, TransFilter, getIndirectIncomePage } from '@/lib/api';
@@ -19,7 +18,9 @@ import {
   moduleStyles as ms, statusPillTone,
 } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
+import { DetailHeroCard, DetailInfoRow, DetailSection, DetailSheet } from '@/lib/DetailSheet';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 type StatusTab = 'All' | 'Pending' | 'Paid' | 'Drafts' | 'Cancelled';
 const TAB_TO_STATUS: Record<StatusTab, string | undefined> = {
@@ -55,6 +56,7 @@ export default function IndirectIncome() {
   const [error, setError] = useState('');
   const [pageNo, setPageNo] = useState(1);
   const [total, setTotal] = useState(0);
+  const [selected, setSelected] = useState<IndirectIncomeRow | null>(null);
   const reqId = useRef(0);
 
   useEffect(() => {
@@ -155,7 +157,12 @@ export default function IndirectIncome() {
     const attach = Number(item.AttachCount ?? 0);
 
     return (
-      <View style={st.card}>
+      <Pressable
+        onPress={() => setSelected(item)}
+        style={({ pressed }) => [st.card, pressed && { opacity: 0.88, transform: [{ scale: 0.992 }] }]}
+        accessibilityRole="button"
+        accessibilityLabel={`${cat} ${docNum}`}
+      >
         <View style={st.iconTile}>
           <Ionicons name="trending-up-outline" size={18} color={lux.emerald} />
         </View>
@@ -189,7 +196,7 @@ export default function IndirectIncome() {
             </View>
           )}
         </View>
-      </View>
+      </Pressable>
     );
   };
 
@@ -217,7 +224,13 @@ export default function IndirectIncome() {
           items={ribbonItems}
           activeKey={tab}
           loaded={statsLoaded}
-          onSelect={setTab}
+          onSelect={(next) => {
+            if (next === tab) return;
+            setRows([]);
+            setTotal(0);
+            setLoading(true);
+            setTab(next);
+          }}
           segments={[
             { value: statValues.Paid.amount, color: '#2E8B63' },
             { value: statValues.Pending.amount, color: '#E59B2C' },
@@ -228,7 +241,7 @@ export default function IndirectIncome() {
 
       <View style={{ flex: 1, marginTop: 10 }}>
         {loading && rows.length === 0 ? (
-          <View style={ms.center}><BrandLoader message="Loading records…" /></View>
+          <View style={ms.center}><BrandLoader size={22} /></View>
         ) : error && rows.length === 0 ? (
           <View style={ms.center}>
             <T style={ms.errTxt}>{error}</T>
@@ -299,6 +312,39 @@ export default function IndirectIncome() {
         onSelect={(key) => { setDraftPreset(key as DatePreset); setDateOpen(false); setTimeout(() => setFilterOpen(true), 120); }}
         onClose={() => { setDateOpen(false); setTimeout(() => setFilterOpen(true), 120); }}
       />
+
+      <DetailSheet
+        visible={!!selected}
+        title={String(selected?.CategoryName ?? 'Other Income')}
+        subtitle={String(selected?.IncomeNumber ?? `#${selected?.IncomeUID ?? ''}`)}
+        icon="trending-up-outline"
+        onClose={() => setSelected(null)}
+      >
+        {selected && (() => {
+          const stLabel = selected.DocStatus || 'Received';
+          const tone = statusPillTone(stLabel);
+          return (
+            <>
+              <DetailHeroCard
+                label="INCOME AMOUNT"
+                value={`+₹${fmtIndian(Number(selected.NetAmount) || 0)}`}
+                valueColor={lux.emeraldDeep}
+                statusText={stLabel}
+                statusBg={tone.bg}
+                statusFg={tone.fg}
+              />
+              <DetailSection title="INCOME DETAILS">
+                <DetailInfoRow icon="grid-outline" label="Category" value={selected.CategoryName} />
+                <DetailInfoRow icon="document-text-outline" label="Entry #" value={selected.IncomeNumber} divided />
+                <DetailInfoRow icon="calendar-outline" label="Date" value={fmtDate(String(selected.IncomeDate ?? ''), dateFmt)} divided />
+                <DetailInfoRow icon="card-outline" label="Payment Mode" value={(selected as any).PaymentTypeName} divided />
+                <DetailInfoRow icon="business-outline" label="Bank / Account" value={(selected as any).BankName} divided />
+                <DetailInfoRow icon="chatbubble-outline" label="Notes" value={selected.Notes} divided />
+              </DetailSection>
+            </>
+          );
+        })()}
+      </DetailSheet>
     </View>
   );
 }

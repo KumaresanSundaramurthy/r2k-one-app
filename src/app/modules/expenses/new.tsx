@@ -1,15 +1,12 @@
 /**
  * Quick Create Expense screen — quiet-luxury layout built on `@/lib/ModuleUI`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, router } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable,
-  ScrollView, StyleSheet, TextInput, View,
+  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StyleSheet,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   ApiError, ExpenseCategory, InvoicePaymentType, getExpenseCreateData, saveExpense,
@@ -20,6 +17,7 @@ import { CalendarSheet, OptionSheet, fmtInvoiceDate, todayYmd } from '@/lib/invo
 import { ModuleHeader } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { Ionicons, Pressable, SafeAreaView, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 function cleanDecimal(text: string): string {
   const cleaned = text.replace(/[^0-9.]/g, '');

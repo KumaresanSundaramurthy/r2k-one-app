@@ -6,22 +6,43 @@
  * Uses `GET api/transactions/getTransactionDetail?PrintType=view` and shared
  * `ModuleHeader`, `statusPillTone`, `lux`, `luxShadow` from our single-source-of-truth kit.
  */
-import { Ionicons } from '@expo/vector-icons';
-import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Image, Linking, Modal, Pressable, RefreshControl,
-  ScrollView, StyleSheet, View,
+  ActivityIndicator, Alert, Image, Linking, Modal, RefreshControl, StyleSheet,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { TransactionDetailData, getTransactionDetail } from '@/lib/api';
+import {
+  ApiError, TransactionDetailData, getTransactionDetail, getTransactionPdfBase64, postTransactionAction,
+} from '@/lib/api';
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
-import { avatarTone, fmtInvoiceDate, fmtQty, initialsOf, inr2 } from '@/lib/invoiceKit';
+import { DocPrintPdfSheet, printPdfBase64, saveBase64File } from '@/lib/exportClient';
+import { avatarTone, fmtInvoiceDate, fmtQty, initialsOf, inr2, todayYmd } from '@/lib/invoiceKit';
+import { FormField, FormSectionCard, MasterFormSheet } from '@/lib/MasterFormSheet';
 import { ModuleHeader, moduleStyles as ms, statusPillTone } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { useToast } from '@/lib/Toast';
+import { useModuleAccess } from '@/lib/useModuleAccess';
+import { Ionicons, Pressable, SafeAreaView, ScrollView, View } from '@/lib/ThemeUI';
+
+/* Exact NestJS endpoints mapped by ModuleUID — single source of truth for all 8 modules */
+const MOD_ACTIONS: Record<number, {
+  deletePath?: string;
+  statusPath?: string;
+  convertPath?: string;
+  paymentPath?: string;
+}> = {
+  101: { deletePath: 'api/quotations/deleteQuotation', statusPath: 'api/quotations/updateQuotationStatus', convertPath: 'api/quotations/convertQuotationToInvoice' },
+  102: { deletePath: 'api/sales-orders/deleteSalesOrder', statusPath: 'api/sales-orders/updateSalesOrderStatus', convertPath: 'api/sales-orders/convertSalesOrderToInvoice' },
+  104: { deletePath: 'api/purchase-orders/deletePurchaseOrder', statusPath: 'api/purchase-orders/updatePurchaseOrderStatus' },
+  105: { deletePath: 'api/purchases/deletePurchase', statusPath: 'api/purchases/updatePurchaseStatus', paymentPath: 'api/purchases/recordPurchasePayment' },
+  106: { deletePath: 'api/sales-returns/deleteSalesReturn', statusPath: 'api/sales-returns/updateSalesReturnStatus' },
+  108: { deletePath: 'api/purchase-returns/deletePurchaseReturn', statusPath: 'api/purchase-returns/updatePurchaseReturnStatus' },
+  112: { deletePath: 'api/delivery-challans/deleteDeliveryChallan', statusPath: 'api/delivery-challans/updateDeliveryChallanStatus', convertPath: 'api/delivery-challans/convertChallanToInvoice' },
+  113: { deletePath: 'api/proforma-invoices/deleteProFormaInvoice', statusPath: 'api/proforma-invoices/updateProFormaStatus', convertPath: 'api/proforma-invoices/convertProFormaToInvoice' },
+};
 
 export type TransDetailConfig = {
   moduleUID: number;
@@ -71,12 +92,29 @@ export default function TransDetailScreen({ config }: { config: TransDetailConfi
   const { uid } = useLocalSearchParams<{ uid: string }>();
   const transUID = Number(uid);
   const { session } = useAuth();
+  const toast = useToast();
+  const access = useModuleAccess(session, config.moduleUID);
+  const canEdit = access.canAction('edit');
+  const canDelete = access.canAction('delete');
+  const actions = MOD_ACTIONS[config.moduleUID] ?? {};
 
   const [data, setData] = useState<TransactionDetailData | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [previewImg, setPreviewImg] = useState<{ url: string; name: string } | null>(null);
+
+  /* Print / PDF / Actions */
+  const [docSheetOpen, setDocSheetOpen] = useState(false);
+  const [docBusy, setDocBusy] = useState<'print' | 'pdf' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [payOpen, setPayOpen] = useState(false);
+  const [payAmt, setPayAmt] = useState('');
+  const [payTypeUID, setPayTypeUID] = useState(1);
+  const [payRef, setPayRef] = useState('');
+  const [payNotes, setPayNotes] = useState('');
+  const [paySaving, setPaySaving] = useState(false);
+  const [payErr, setPayErr] = useState('');
 
   const load = useCallback(async (silent = false) => {
     if (!session || !Number.isFinite(transUID) || transUID <= 0) {
@@ -166,6 +204,116 @@ export default function TransDetailScreen({ config }: { config: TransDetailConfi
     Linking.openURL(`https://wa.me/${waPhone}?text=${msg}`).catch(() => {});
   };
 
+  const handlePrintPdf = async (mode: 'print' | 'pdf') => {
+    if (!session || docBusy || !transUID) return;
+    setDocBusy(mode);
+    try {
+      const pdf = await getTransactionPdfBase64(session, config.moduleUID, transUID, 'A4');
+      if (!pdf.base64) throw new Error('Empty PDF returned.');
+      if (mode === 'print') {
+        setDocSheetOpen(false);
+        await printPdfBase64({ fileName: pdf.filename, base64: pdf.base64 });
+      } else {
+        const res = await saveBase64File({ fileName: pdf.filename, mime: 'application/pdf', base64: pdf.base64 });
+        if (!res.cancelled) {
+          setDocSheetOpen(false);
+          toast.success(`PDF ready: ${res.fileName}`);
+        }
+      }
+    } catch (e: any) {
+      toast.error(e instanceof ApiError ? e.message : (e?.message ?? `Failed to ${mode} PDF.`));
+    } finally { setDocBusy(null); }
+  };
+
+  const handleCancel = () => {
+    if (!session || !actions.statusPath || busy) return;
+    Alert.alert(`Cancel ${config.noun}`, `Mark ${docNum} as Cancelled?`, [
+      { text: 'Keep', style: 'cancel' },
+      {
+        text: 'Cancel Document', style: 'destructive',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            await postTransactionAction(session, actions.statusPath!, { TransUID: transUID, Status: 'Cancelled', CancelReason: 'Cancelled from mobile app' });
+            toast.success(`${docNum} cancelled.`);
+            load(true);
+          } catch (e: any) { toast.error(e instanceof ApiError ? e.message : 'Cancel failed.'); }
+          finally { setBusy(false); }
+        },
+      },
+    ]);
+  };
+
+  const handleDelete = () => {
+    if (!session || !actions.deletePath || busy) return;
+    Alert.alert(`Delete ${config.noun}`, `Delete ${docNum}? This cannot be undone.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Delete', style: 'destructive',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            await postTransactionAction(session, actions.deletePath!, { TransUID: transUID });
+            toast.success(`${docNum} deleted.`);
+            router.back();
+          } catch (e: any) { toast.error(e instanceof ApiError ? e.message : 'Delete failed.'); }
+          finally { setBusy(false); }
+        },
+      },
+    ]);
+  };
+
+  const handleConvertToInvoice = () => {
+    if (!session || !actions.convertPath || busy) return;
+    Alert.alert('Convert to Invoice', `Create a new invoice from ${docNum}?`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Convert',
+        onPress: async () => {
+          setBusy(true);
+          try {
+            const res = await postTransactionAction(session, actions.convertPath!, { TransUID: transUID });
+            const newUID = Number(res.InvoiceUID ?? res.TransUID ?? res.NewTransUID ?? 0);
+            toast.success(`${docNum} converted to invoice.`);
+            if (newUID > 0) router.replace(`/modules/invoices/${newUID}` as any);
+            else load(true);
+          } catch (e: any) { toast.error(e instanceof ApiError ? e.message : 'Conversion failed.'); }
+          finally { setBusy(false); }
+        },
+      },
+    ]);
+  };
+
+  const handleRecordPay = async () => {
+    if (!session || !actions.paymentPath || paySaving) return;
+    const amt = Number(payAmt);
+    setPayErr('');
+    if (!Number.isFinite(amt) || amt <= 0) { setPayErr('Enter a valid amount greater than zero.'); return; }
+    setPaySaving(true);
+    try {
+      await postTransactionAction(session, actions.paymentPath, {
+        TransUID: transUID,
+        PaymentTypeUID: payTypeUID,
+        Amount: amt,
+        PaymentDate: todayYmd(),
+        ReferenceNo: payRef.trim() || undefined,
+        Notes: payNotes.trim() || undefined,
+      });
+      toast.success(`Payment of ${inr2(amt)} recorded.`);
+      setPayOpen(false);
+      load(true);
+    } catch (e: any) {
+      const msg = e instanceof ApiError ? e.message : 'Could not record payment.';
+      setPayErr(msg); toast.error(msg);
+    } finally { setPaySaving(false); }
+  };
+
+  const canConvert = !!actions.convertPath && docStatus !== 'Cancelled' && docStatus !== 'Converted' && docStatus !== 'Rejected';
+  const canPay = !!actions.paymentPath && docStatus !== 'Paid' && docStatus !== 'Cancelled' && docStatus !== 'Draft' && balAmt > 0.01;
+  const showBar = !loading && !error && transUID > 0 && (
+    (canDelete && !!actions.deletePath) || (canEdit && !!actions.statusPath && docStatus !== 'Cancelled') || canConvert || canPay
+  );
+
   return (
     <View style={ms.root}>
       <Stack.Screen options={{ headerShown: false }} />
@@ -175,10 +323,21 @@ export default function TransDetailScreen({ config }: { config: TransDetailConfi
         subtitle={`${docStatus}  ·  ${transDate}`}
         dotColor={docStatus === 'Paid' || docStatus === 'Closed' || docStatus === 'Converted' ? lux.emeraldBright : lux.gold}
         backFallback={config.fallbackRoute}
+        right={!loading && !error && transUID > 0 ? (
+          <Pressable
+            onPress={() => setDocSheetOpen(true)}
+            style={({ pressed }) => [st.hdrExportBtn, pressed && { opacity: 0.8 }]}
+            accessibilityRole="button"
+            accessibilityLabel="Print or PDF"
+          >
+            <Ionicons name="print-outline" size={16} color="#FFFFFF" />
+            <T style={st.hdrExportTxt}>Export</T>
+          </Pressable>
+        ) : undefined}
       />
 
       {loading ? (
-        <View style={ms.center}><BrandLoader message="Loading records…" /></View>
+        <View style={ms.center}><BrandLoader message={`Loading ${config.noun.toLowerCase()}…`} /></View>
       ) : error ? (
         <View style={ms.center}>
           <Ionicons name="cloud-offline-outline" size={28} color={lux.red} />
@@ -399,6 +558,80 @@ export default function TransDetailScreen({ config }: { config: TransDetailConfi
         </ScrollView>
       )}
 
+      {/* Floating Bottom Action Bar */}
+      {showBar && (
+        <SafeAreaView edges={['bottom']} style={st.actionBarWrap}>
+          <View style={st.actionBar}>
+            {canDelete && !!actions.deletePath && (
+              <Pressable onPress={handleDelete} disabled={busy} style={st.actIconDanger} accessibilityLabel={`Delete ${config.noun}`}>
+                <Ionicons name="trash-outline" size={18} color={lux.red} />
+              </Pressable>
+            )}
+            {canEdit && !!actions.statusPath && docStatus !== 'Cancelled' && (
+              <Pressable onPress={handleCancel} disabled={busy} style={st.actIcon} accessibilityLabel={`Cancel ${config.noun}`}>
+                <Ionicons name="ban-outline" size={18} color={lux.amber} />
+              </Pressable>
+            )}
+            {canConvert && (
+              <Pressable onPress={handleConvertToInvoice} disabled={busy} style={st.actPrimaryBtn}>
+                {busy ? <ActivityIndicator size="small" color="#FFFFFF" /> : (
+                  <>
+                    <Ionicons name="swap-horizontal-outline" size={16} color="#FFFFFF" />
+                    <T style={st.actPrimaryTxt}>To Invoice</T>
+                  </>
+                )}
+              </Pressable>
+            )}
+            {canPay && (
+              <Pressable
+                onPress={() => { setPayErr(''); setPayAmt(String(Number(balAmt.toFixed(2)))); setPayRef(''); setPayNotes(''); setPayOpen(true); }}
+                style={st.actPrimaryBtn}
+              >
+                <Ionicons name="cash-outline" size={16} color="#FFFFFF" />
+                <T style={st.actPrimaryTxt}>Record Pay</T>
+              </Pressable>
+            )}
+          </View>
+        </SafeAreaView>
+      )}
+
+      <DocPrintPdfSheet
+        visible={docSheetOpen}
+        title={`Export ${config.noun}`}
+        subtitle={`${docNum} · ${partyName}`}
+        busy={docBusy}
+        onPrint={() => handlePrintPdf('print')}
+        onPdf={() => handlePrintPdf('pdf')}
+        onClose={() => setDocSheetOpen(false)}
+      />
+
+      <MasterFormSheet
+        visible={payOpen}
+        title="Record Payment"
+        subtitle={`${docNum} · Balance ${inr2(balAmt)}`}
+        icon="cash-outline"
+        saving={paySaving}
+        saveLabel="Save Payment"
+        error={payErr}
+        onClose={() => setPayOpen(false)}
+        onSave={handleRecordPay}
+      >
+        <FormSectionCard title="Payment Details" subtitle="Amount, mode & reference" icon="wallet-outline" iconBg={lux.sageTint} iconColor={lux.emerald}>
+          <FormField label="AMOUNT PAID" value={payAmt} onChangeText={setPayAmt} placeholder="0.00" keyboardType="decimal-pad" prefix="₹" required />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 7 }}>
+            {[
+              { id: 1, name: 'Cash' }, { id: 4, name: 'UPI' }, { id: 3, name: 'Bank Transfer' }, { id: 2, name: 'Cheque' },
+            ].map((m) => (
+              <Pressable key={m.id} onPress={() => setPayTypeUID(m.id)} style={[st.modeChip, payTypeUID === m.id && st.modeChipOn]}>
+                <T style={[st.modeChipTxt, payTypeUID === m.id && st.modeChipTxtOn]}>{m.name}</T>
+              </Pressable>
+            ))}
+          </View>
+          <FormField label="REFERENCE NO." value={payRef} onChangeText={setPayRef} placeholder="UTR / Cheque / Ref ID" />
+          <FormField label="NOTES" value={payNotes} onChangeText={setPayNotes} placeholder="Optional remarks…" multiline />
+        </FormSectionCard>
+      </MasterFormSheet>
+
       {/* Full-Screen Image Lightbox */}
       <Modal visible={!!previewImg} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setPreviewImg(null)}>
         <View style={st.lightboxOverlay}>
@@ -479,6 +712,40 @@ const st = StyleSheet.create({
   totRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   totLbl: { fontFamily: font.med, fontSize: 12.5, color: lux.inkMuted },
   totVal: { fontFamily: font.semi, fontSize: 13, color: lux.ink },
+  hdrExportBtn: {
+    height: 34, paddingHorizontal: 11, borderRadius: 11,
+    backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.20)',
+    flexDirection: 'row', alignItems: 'center', gap: 5,
+  },
+  hdrExportTxt: { fontFamily: font.bold, fontSize: 12, color: '#FFFFFF' },
+  actionBarWrap: {
+    position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 20, elevation: 12,
+    backgroundColor: '#FAF9F6', borderTopWidth: 1, borderTopColor: lux.sageLine,
+  },
+  actionBar: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 10 },
+  actIcon: {
+    width: 44, height: 46, borderRadius: 13,
+    backgroundColor: lux.amberTint, borderWidth: 1, borderColor: '#F2DDA8',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  actIconDanger: {
+    width: 44, height: 46, borderRadius: 13,
+    backgroundColor: lux.redTint, borderWidth: 1, borderColor: '#F4CBD5',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  actPrimaryBtn: {
+    flex: 1, height: 46, borderRadius: 13,
+    backgroundColor: lux.emerald,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
+  },
+  actPrimaryTxt: { fontFamily: font.bold, fontSize: 13.5, color: '#FFFFFF' },
+  modeChip: {
+    paddingHorizontal: 13, paddingVertical: 8, borderRadius: 999,
+    backgroundColor: '#F3F6F4', borderWidth: 1, borderColor: '#DCE5DE',
+  },
+  modeChipOn: { backgroundColor: lux.sageTint, borderColor: lux.emerald, borderWidth: 1.5 },
+  modeChipTxt: { fontFamily: font.semi, fontSize: 12.5, color: lux.inkSoft },
+  modeChipTxtOn: { fontFamily: font.bold, color: lux.emeraldDeep },
   grandRow: { borderTopWidth: 1, borderTopColor: lux.line, paddingTop: 8, marginTop: 2 },
   grandLbl: { fontFamily: font.bold, fontSize: 14.5, color: lux.ink },
   grandVal: { fontFamily: font.serif, fontSize: 23, color: lux.emeraldDeep },

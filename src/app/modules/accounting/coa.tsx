@@ -1,10 +1,10 @@
 /**
  * Chart of Accounts screen — built on `@/lib/ModuleUI` & `@/lib/appTheme`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, StyleSheet,
+} from 'react-native';
 
 import { getChartOfAccountsPage } from '@/lib/api';
 import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
@@ -12,6 +12,7 @@ import { useAuth } from '@/lib/auth';
 import { ModuleEmptyState, ModuleHeader, SearchFilterRow, moduleStyles as ms } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 function typeColor(typ: string): { bg: string; fg: string } {
   const s = typ.toLowerCase();

@@ -1,12 +1,13 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, StyleSheet,
+} from 'react-native';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { DetailInfoRow, DetailSection } from '@/lib/DetailSheet';
 import { ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
+import { Ionicons, Pressable, ScrollView, View } from '@/lib/ThemeUI';
 
 export default function HelpSettings() {
   const { session } = useAuth();

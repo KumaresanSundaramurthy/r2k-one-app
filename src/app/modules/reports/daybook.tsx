@@ -1,11 +1,10 @@
 /**
  * Day Book report screen — daily bills, receipts & payments.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import { getDayBook } from '@/lib/api';
@@ -15,6 +14,7 @@ import { CalendarSheet, addDaysYmd, compactInr, fmtInvoiceDate, todayYmd } from 
 import { ModuleEmptyState, ModuleHeader, StatsRibbon, moduleStyles as ms } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 export default function DayBookScreen() {
   const { session } = useAuth();

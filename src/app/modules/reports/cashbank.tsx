@@ -1,11 +1,10 @@
 /**
  * Cash & Bank report screen — account-wise deposits, withdrawals & statement rows.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View,
+  ActivityIndicator, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import { getBankStatement, getReportBankAccounts } from '@/lib/api';
@@ -16,6 +15,7 @@ import { compactInr } from '@/lib/invoiceKit';
 import { ModuleEmptyState, ModuleHeader, StatsRibbon, moduleStyles as ms } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, Pressable, ScrollView, View } from '@/lib/ThemeUI';
 
 type Acct = { BankAccountUID: number | string; AccountName?: string; BankName?: string; IsCash?: number | string };
 

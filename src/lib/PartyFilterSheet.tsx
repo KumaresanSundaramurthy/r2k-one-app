@@ -4,9 +4,12 @@
  * swipe-to-dismiss animation, ivory body, and emerald active pills).
  */
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import {
+  StyleSheet,
+} from 'react-native';
 
 import { FilterPill, FilterSectionLabel, FilterSheet } from '@/lib/ModuleUI';
+import { View } from '@/lib/ThemeUI';
 
 export type PartyFilterState = {
   IsActive?: 0 | 1;

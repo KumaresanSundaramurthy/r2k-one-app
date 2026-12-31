@@ -4,18 +4,17 @@
  * - `LocationPickerSheet` (States / Cities backed by cached `api/globally/*`)
  * - `DobPickerSheet` (Year + Month + Day picker returning YYYY-MM-DD)
  */
-import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Animated, FlatList, Modal, Pressable, ScrollView, StyleSheet, TextInput, View,
+  Animated, Modal, StyleSheet,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { CountryItem } from '@/lib/api';
 import { font, lux } from '@/lib/appTheme';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { useBottomSheetMotion } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
+import { AnimatedView, FlatList, Ionicons, Pressable, SafeAreaView, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 /* ── Shared Modal Shell ── */
 function PickerShell({
@@ -38,7 +37,7 @@ function PickerShell({
         <Animated.View style={[StyleSheet.absoluteFill, st.backdrop, backdropStyle]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={dismiss} />
         </Animated.View>
-        <Animated.View style={[st.sheet, sheetStyle]}>
+        <AnimatedView style={[st.sheet, sheetStyle]}>
           <View style={st.headBand} collapsable={false} {...panHandlers}>
             <View style={st.handle} />
             <View style={st.headRow}>
@@ -54,7 +53,7 @@ function PickerShell({
           <SafeAreaView edges={['bottom']} style={st.body}>
             {children}
           </SafeAreaView>
-        </Animated.View>
+        </AnimatedView>
       </View>
     </Modal>
   );

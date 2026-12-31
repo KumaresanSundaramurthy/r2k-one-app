@@ -1,8 +1,7 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Stack, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import {
@@ -25,6 +24,7 @@ import { BrandLoader } from '@/lib/BrandLoader';
 import { CreditNotesTab } from '@/lib/CreditNotesTab';
 import { T } from '@/lib/T';
 import { MOD_UID, useModuleAccess } from '@/lib/useModuleAccess';
+import { FlatList, Ionicons, KEEP_DARK, KEEP_GOLD, Pressable, View } from '@/lib/ThemeUI';
 
 /* ── Tabs ── */
 type InvoiceTab = 'All' | 'Pending' | 'Paid' | 'Drafts' | 'Cancelled';
@@ -786,7 +786,7 @@ const st = StyleSheet.create({
   newBtn: {
     height: 38,
     borderRadius: 999,
-    backgroundColor: '#C8A96B',
+    backgroundColor: KEEP_GOLD,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
@@ -798,7 +798,7 @@ const st = StyleSheet.create({
     shadowOffset: { width: 0, height: 3 },
     elevation: 4,
   },
-  newTxt: { fontSize: 13, fontFamily: font.bold, color: '#0E2019' },
+  newTxt: { fontSize: 13, fontFamily: font.bold, color: KEEP_DARK },
 
   searchRow: {
     flexDirection: 'row',
@@ -851,13 +851,13 @@ const st = StyleSheet.create({
     height: 18,
     borderRadius: 9,
     paddingHorizontal: 4,
-    backgroundColor: '#C8A96B',
+    backgroundColor: KEEP_GOLD,
     borderWidth: 2,
     borderColor: app.canvas,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  filterBadgeTxt: { fontFamily: font.bold, fontSize: 9.5, color: '#0E2019' },
+  filterBadgeTxt: { fontFamily: font.bold, fontSize: 9.5, color: KEEP_DARK },
 
   activeRow: { gap: 8, paddingRight: 4, alignItems: 'center' },
   activePill: {

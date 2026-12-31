@@ -1,11 +1,8 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Stack, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Alert, Image, Linking, Modal, Pressable, RefreshControl,
-  ScrollView, StyleSheet, View,
+  ActivityIndicator, Alert, Image, Linking, Modal, RefreshControl, StyleSheet,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   ApiError, InvoiceFormData, deleteInvoice, getInvoiceFormData, getInvoicePaymentAttachments,
@@ -23,6 +20,7 @@ import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 import { useToast } from '@/lib/Toast';
 import { MOD_UID, useModuleAccess } from '@/lib/useModuleAccess';
+import { Ionicons, KEEP_DARK, KEEP_GOLD, Pressable, SafeAreaView, ScrollView, View } from '@/lib/ThemeUI';
 
 const cardShadow = luxShadow;
 
@@ -330,7 +328,7 @@ export default function InvoiceDetailScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Edit invoice"
               >
-                <Ionicons name="create-outline" size={15} color={lux.heroMid} />
+                <Ionicons name="create-outline" size={15} color={KEEP_DARK} />
                 <T style={st.hdrEditTxt}>Edit</T>
               </Pressable>
             )}
@@ -340,8 +338,7 @@ export default function InvoiceDetailScreen() {
 
       {loading ? (
         <View style={st.center}>
-          <BrandLoader message="Loading records…" />
-          <T style={st.centerTxt}>Loading invoice details…</T>
+          <BrandLoader message="Loading invoice…" />
         </View>
       ) : error ? (
         <View style={st.center}>
@@ -770,13 +767,13 @@ const st = StyleSheet.create({
   editBtn: {
     height: 38,
     borderRadius: 999,
-    backgroundColor: lux.gold,
+    backgroundColor: KEEP_GOLD,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 14,
   },
-  editTxt: { fontFamily: font.bold, fontSize: 12.5, color: '#0E2019' },
+  editTxt: { fontFamily: font.bold, fontSize: 12.5, color: KEEP_DARK },
 
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 28 },
   centerTxt: { fontFamily: font.med, fontSize: 13, color: lux.inkMuted, marginTop: 10 },
@@ -897,9 +894,9 @@ const st = StyleSheet.create({
   hdrShareTxt: { fontFamily: font.bold, fontSize: 12, color: '#FFFFFF' },
   hdrEditBtn: {
     height: 36, paddingHorizontal: 12, borderRadius: 12,
-    backgroundColor: '#F6E7C1', flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: KEEP_GOLD, flexDirection: 'row', alignItems: 'center', gap: 4,
   },
-  hdrEditTxt: { fontFamily: font.bold, fontSize: 12.5, color: lux.heroMid },
+  hdrEditTxt: { fontFamily: font.bold, fontSize: 12.5, color: KEEP_DARK },
   actionBarWrap: {
     position: 'absolute', left: 0, right: 0, bottom: 0, zIndex: 20, elevation: 12,
     backgroundColor: '#FAF9F6', borderTopWidth: 1, borderTopColor: lux.sageLine,

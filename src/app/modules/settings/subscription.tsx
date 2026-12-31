@@ -1,12 +1,12 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { DetailInfoRow, DetailSection } from '@/lib/DetailSheet';
 import { ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
+import { Ionicons, ScrollView, View } from '@/lib/ThemeUI';
 
 export default function SubscriptionSettings() {
   const { session } = useAuth();

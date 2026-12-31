@@ -1,15 +1,16 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, usePathname } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Keyboard, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Keyboard, Platform, StyleSheet,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { font } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { T } from '@/lib/T';
 import { canViewModule } from '@/lib/useModuleAccess';
+import { Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 type FooterTab = {
   key: string;
@@ -99,7 +100,7 @@ export default function RainbowFooter({ activeTabName }: { activeTabName?: strin
         && !pathname.startsWith('/modules/products'));
 
   const isFocused = (t: FooterTab) => (activeTabName ? activeTabName === t.key : t.match(pathname));
-  const bottomPad = Math.max(insets.bottom, 10);
+  const bottomPad = Math.max(insets.bottom, 6);
 
   const onTabPress = (tab: FooterTab) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -388,10 +389,10 @@ const st = StyleSheet.create({
   },
   barShell: {
     width: '100%',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
     overflow: 'hidden',
-    paddingTop: 10,
+    paddingTop: 6,
     ...barShadow,
   },
   topHighlight: {
@@ -407,7 +408,7 @@ const st = StyleSheet.create({
     alignItems: 'flex-end',
     justifyContent: 'space-between',
     paddingHorizontal: 6,
-    height: 58,
+    height: 50,
   },
 
   itemTouch: { flex: 1, alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 2 },
@@ -443,8 +444,8 @@ const st = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'flex-end',
-    paddingBottom: 7,
-    height: 58,
+    paddingBottom: 5,
+    height: 50,
   },
   centerLabel: {
     fontFamily: font.semi,
@@ -457,13 +458,13 @@ const st = StyleSheet.create({
     position: 'absolute',
     left: 0,
     right: 0,
-    top: -22,
+    top: -20,
     alignItems: 'center',
   },
   medallionHalo: {
-    width: 62,
-    height: 62,
-    borderRadius: 31,
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     backgroundColor: '#F6F4EE',
     alignItems: 'center',
     justifyContent: 'center',

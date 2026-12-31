@@ -6,15 +6,15 @@
  * - Safe-area aware floating top pill (never collides with keyboard or Rainbow Footer)
  * - Use `useToast()` anywhere: `toast.success('...')`, `toast.error('...')`, `toast.info('...')`
  */
-import { Ionicons } from '@expo/vector-icons';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
-  Animated, Easing, Platform, Pressable, StyleSheet, View,
+  Animated, Easing, Platform, StyleSheet,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { font, lux } from '@/lib/appTheme';
 import { T } from '@/lib/T';
+import { Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 export type ToastType = 'success' | 'error' | 'info' | 'warning';
 

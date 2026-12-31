@@ -5,10 +5,13 @@
  * `FilterPickerRow` (matching the Invoice filter's Customer dropdown).
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import {
+  StyleSheet,
+} from 'react-native';
 
 import { FilterPickerRow, FilterPill, FilterSectionLabel, FilterSheet } from '@/lib/ModuleUI';
 import { LocationPickerSheet } from '@/lib/PartyFormPickers';
+import { View } from '@/lib/ThemeUI';
 
 export type ProductSortKey = 'default' | 'name_asc' | 'name_desc' | 'qty_desc' | 'qty_asc' | 'sell_desc' | 'sell_asc';
 

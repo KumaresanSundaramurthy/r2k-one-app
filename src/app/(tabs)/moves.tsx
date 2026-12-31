@@ -1,10 +1,10 @@
 /**
  * Stock Moves screen — quiet-luxury inventory timeline built on `@/lib/ModuleUI`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, StyleSheet,
+} from 'react-native';
 
 import { ApiError, getTimelinePage } from '@/lib/api';
 import { fmtNum, font, lux, luxShadow } from '@/lib/appTheme';
@@ -15,6 +15,7 @@ import {
 } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 type MoveTab = 'All' | 'IN' | 'OUT';
 

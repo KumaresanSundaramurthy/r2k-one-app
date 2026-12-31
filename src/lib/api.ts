@@ -763,6 +763,23 @@ export async function getInvoicePdfBase64(session: Session, transUID: number, pa
   };
 }
 
+/** Shared A4 PDF generator for all transaction modules (101..113). */
+export async function getTransactionPdfBase64(session: Session, moduleUID: number, transUID: number, paperSize = 'A4') {
+  const r = await request('api/transactions/getTransactionPdfBase64', {
+    body: { orgId: session.Org.OrgUID, ModuleUID: moduleUID, TransUID: transUID, PaperSize: paperSize },
+  });
+  return {
+    base64: String(r.Base64 ?? ''),
+    filename: String(r.Filename ?? `Doc_${transUID}.pdf`),
+    size: Number(r.Size ?? 0),
+  };
+}
+
+/** Generic POST action helper for transaction Delete / Cancel / Convert / Payment routes. */
+export async function postTransactionAction(session: Session, path: string, body: Record<string, unknown>) {
+  return request(path, { body: { ...ctx(session), ...body } });
+}
+
 export async function getInvoicePaymentAttachments(session: Session, transUID: number) {
   const r = await request('api/invoices/getPaymentAttachments', {
     query: { orgId: session.Org.OrgUID, TransUID: transUID },
@@ -1971,4 +1988,330 @@ export async function saveSize(session: Session, payload: Record<string, unknown
 
 export async function deleteSize(session: Session, sizeUID: number) {
   return request('api/products/deleteSizeDetails', { body: { ...ctx(session), SizeUID: sizeUID } });
+}
+
+/* ── Plan B Modules: Notifications, Todos, Packing Lists, Cost Centers, Profile ── */
+
+/* 1. Notifications */
+export async function getNotificationCount(): Promise<number> {
+  const r = await request('api/notifications/count');
+  return Number(r.count ?? 0);
+}
+
+export async function getNotificationsList(limit = 100): Promise<Array<Record<string, any>>> {
+  const r = await request('api/notifications', { query: { limit } });
+  return Array.isArray(r.items) ? (r.items as Array<Record<string, any>>) : [];
+}
+
+export async function markNotificationRead(id: number) {
+  return request(`api/notifications/${id}/read`, { method: 'POST', body: {} });
+}
+
+export async function markAllNotificationsRead() {
+  return request('api/notifications/read-all', { method: 'POST', body: {} });
+}
+
+/* 2. Todos / Tasks */
+export async function getTodoStats(session: Session): Promise<Record<string, number>> {
+  const r = await request('api/todos/getStats', { query: { orgId: session.Org.OrgUID, userId: session.User.UserUID } });
+  return (r.Data ?? {}) as Record<string, number>;
+}
+
+export async function getTodosPage(
+  session: Session,
+  pageNo: number,
+  filter: { Tab?: string; Priority?: string; MyOnly?: boolean; Search?: string } = {},
+  rowLimit = 25,
+) {
+  const r = await request(`api/todos/getPageDetails/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, userId: session.User.UserUID, RowLimit: rowLimit, Filter: filter },
+  });
+  const d = r.Data;
+  const rows = Array.isArray(d) ? d : (Array.isArray(d?.Rows) ? d.Rows : (Array.isArray(d?.Data) ? d.Data : []));
+  const total = Number(d?.TotalCount ?? rows.length);
+  return { rows: rows as Array<Record<string, any>>, total };
+}
+
+export async function getTodoAssignees(session: Session): Promise<Array<Record<string, any>>> {
+  const r = await request('api/todos/getPageData', { query: { orgId: session.Org.OrgUID } });
+  const d = r.Data;
+  return Array.isArray(d?.Users) ? d.Users : (Array.isArray(d) ? d : []);
+}
+
+export async function saveTodo(session: Session, payload: Record<string, unknown>) {
+  return request('api/todos/save', { body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ...payload } });
+}
+
+export async function changeTodoStatus(session: Session, todoUID: number, status: string) {
+  return request('api/todos/changeStatus', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, TodoUID: todoUID, Status: status },
+  });
+}
+
+export async function deleteTodo(session: Session, todoUID: number) {
+  return request('api/todos/delete', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, TodoUID: todoUID },
+  });
+}
+
+/* 3. Packing Lists */
+export async function getPackingListsPageData(session: Session): Promise<Array<Record<string, any>>> {
+  const r = await request('api/packinglists/getPageData', { query: { orgId: session.Org.OrgUID } });
+  return Array.isArray(r.PLList) ? (r.PLList as Array<Record<string, any>>) : [];
+}
+
+export async function getPackingListFormData(session: Session, transUID: number) {
+  const r = await request('api/packinglists/getFormData', { query: { orgId: session.Org.OrgUID, TransUID: transUID } });
+  return r as { SrcHeader?: Record<string, any>; SrcItems?: Array<Record<string, any>>; PL?: Record<string, any> | null; PLItems?: Array<Record<string, any>> };
+}
+
+/* 4. Cost Centers */
+export async function getCostCentersPage(session: Session, pageNo = 1, search = '', rowLimit = 25) {
+  const r = await request(`api/cost-centers/getPageDetails/${pageNo}`, {
+    query: { orgId: session.Org.OrgUID, RowLimit: rowLimit, ...(search.trim() ? { SearchAllData: search.trim() } : {}) },
+  });
+  const rows = Array.isArray(r.Data) ? r.Data : (Array.isArray(r.Rows) ? r.Rows : []);
+  return { rows: rows as Array<Record<string, any>>, total: Number(r.TotalCount ?? rows.length) };
+}
+
+export async function getCostCenterReport(session: Session, from?: string, to?: string) {
+  const r = await request('api/cost-centers/getReport', {
+    query: { orgId: session.Org.OrgUID, ...(from ? { from } : {}), ...(to ? { to } : {}) },
+  });
+  return Array.isArray(r.rows) ? (r.rows as Array<Record<string, any>>) : [];
+}
+
+export async function saveCostCenter(session: Session, payload: Record<string, unknown>) {
+  return request('api/cost-centers/save', { body: { ...ctx(session), ...payload } });
+}
+
+export async function toggleCostCenter(session: Session, costCenterUID: number, isActive: 0 | 1) {
+  return request('api/cost-centers/toggle', { body: { ...ctx(session), CostCenterUID: costCenterUID, IsActive: isActive } });
+}
+
+export async function setDefaultCostCenter(session: Session, costCenterUID: number) {
+  return request('api/cost-centers/setDefault', { body: { ...ctx(session), CostCenterUID: costCenterUID } });
+}
+
+export async function deleteCostCenter(session: Session, costCenterUID: number) {
+  return request('api/cost-centers/delete', { body: { ...ctx(session), CostCenterUID: costCenterUID } });
+}
+
+/* 5. Profile (full CI3 parity — Personal, Work, Addresses, Emergency, Docs, Signatures, Bank, Expenses, Edu/Exp) */
+export async function getProfileDetails(session: Session) {
+  const r = await request('api/profile/getProfileDetails', {
+    query: { orgId: session.Org.OrgUID, userId: session.User.UserUID },
+  });
+  return r as Record<string, any>;
+}
+
+export async function updateProfileDetails(
+  session: Session,
+  payload: Record<string, unknown>,
+  photoFile?: LocalUploadFile | null,
+) {
+  const full = { orgId: session.Org.OrgUID, userId: session.User.UserUID, userUid: session.User.UserUID, ...payload };
+  if (photoFile) {
+    const fd = new FormData();
+    appendFormPayload(fd, full);
+    fd.append('UploadImage', { uri: photoFile.uri, name: photoFile.name, type: photoFile.mime } as any);
+    return requestMultipart('api/profile/updateProfileDetails', fd);
+  }
+  return request('api/profile/updateProfileDetails', { body: full });
+}
+
+export async function saveProfileWorkInfo(session: Session, payload: Record<string, unknown>) {
+  return request('api/profile/saveProfileWorkInfo', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ...payload },
+  });
+}
+
+export async function saveProfileAddress(session: Session, payload: Record<string, unknown>) {
+  return request('api/profile/saveProfileAddress', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ...payload },
+  });
+}
+
+export async function saveProfileAttachment(session: Session, file: LocalUploadFile, docType: string) {
+  const fd = new FormData();
+  appendFormPayload(fd, { orgId: session.Org.OrgUID, userId: session.User.UserUID, DocType: docType || 'General' });
+  fd.append('AttachFile', { uri: file.uri, name: file.name, type: file.mime } as any);
+  return requestMultipart('api/profile/saveProfileAttachment', fd);
+}
+
+export async function deleteProfileAttachment(session: Session, attachUID: number) {
+  return request('api/profile/deleteProfileAttachment', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, AttachUID: attachUID },
+  });
+}
+
+export async function getProfileSignatures(session: Session): Promise<Record<string, any>[]> {
+  const r = await request('api/profile/getSignatureList', {
+    query: { orgId: session.Org.OrgUID, userId: session.User.UserUID },
+  });
+  return Array.isArray(r.Data) ? r.Data : [];
+}
+
+export async function saveProfileSignature(
+  session: Session,
+  payload: Record<string, unknown>,
+  file?: LocalUploadFile | null,
+  isUpdate = false,
+) {
+  const path = isUpdate ? 'api/profile/updateSignature' : 'api/profile/saveSignature';
+  const full = { orgId: session.Org.OrgUID, userId: session.User.UserUID, ...payload };
+  if (file) {
+    const fd = new FormData();
+    appendFormPayload(fd, full);
+    fd.append('SignatureImage', { uri: file.uri, name: file.name, type: file.mime } as any);
+    return requestMultipart(path, fd);
+  }
+  return request(path, { body: full });
+}
+
+export async function deleteProfileSignature(session: Session, signatureUID: number) {
+  return request('api/profile/deleteSignature', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, SignatureUID: signatureUID },
+  });
+}
+
+export async function setDefaultProfileSignature(session: Session, signatureUID: number) {
+  return request('api/profile/setDefaultSignature', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, SignatureUID: signatureUID },
+  });
+}
+
+export async function getProfileEmergencyContacts(session: Session): Promise<Record<string, any>[]> {
+  const r = await request('api/profile/getEmergencyContacts', {
+    query: { orgId: session.Org.OrgUID, userId: session.User.UserUID },
+  });
+  return Array.isArray(r.Contacts) ? r.Contacts : [];
+}
+
+export async function saveProfileEmergencyContact(session: Session, payload: Record<string, unknown>) {
+  return request('api/profile/saveEmergencyContact', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ...payload },
+  });
+}
+
+export async function deleteProfileEmergencyContact(session: Session, emgContactUID: number) {
+  return request('api/profile/deleteEmergencyContact', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, EmgContactUID: emgContactUID },
+  });
+}
+
+export async function setPrimaryProfileContact(session: Session, emgContactUID: number) {
+  return request('api/profile/setPrimaryContact', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, EmgContactUID: emgContactUID },
+  });
+}
+
+export async function getProfileBankDetails(session: Session): Promise<Record<string, any> | null> {
+  const r = await request('api/profile/getBankDetails', {
+    query: { orgId: session.Org.OrgUID, userId: session.User.UserUID },
+  });
+  return (r.Data ?? null) as Record<string, any> | null;
+}
+
+export async function saveProfileBankDetails(session: Session, payload: Record<string, unknown>) {
+  return request('api/profile/saveBankDetails', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ...payload },
+  });
+}
+
+export async function getProfileEduExp(session: Session): Promise<{ education: Record<string, any>[]; experience: Record<string, any>[] }> {
+  const r = await request('api/profile/getEduExp', {
+    query: { orgId: session.Org.OrgUID, userId: session.User.UserUID },
+  });
+  return {
+    education: Array.isArray(r.Education) ? r.Education : [],
+    experience: Array.isArray(r.Experience) ? r.Experience : [],
+  };
+}
+
+export async function saveProfileEducation(session: Session, payload: Record<string, unknown>) {
+  return request('api/profile/saveEducation', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ...payload },
+  });
+}
+
+export async function deleteProfileEducation(session: Session, eduUID: number) {
+  return request('api/profile/deleteEducation', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, EduUID: eduUID },
+  });
+}
+
+export async function saveProfileExperience(session: Session, payload: Record<string, unknown>) {
+  return request('api/profile/saveExperience', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ...payload },
+  });
+}
+
+export async function deleteProfileExperience(session: Session, expUID: number) {
+  return request('api/profile/deleteExperience', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ExpUID: expUID },
+  });
+}
+
+export async function getProfileExpenses(session: Session): Promise<Record<string, any>[]> {
+  const r = await request('api/profile/getExpenses', {
+    query: { orgId: session.Org.OrgUID, userId: session.User.UserUID },
+  });
+  return Array.isArray(r.Data) ? r.Data : [];
+}
+
+export async function saveProfileExpense(
+  session: Session,
+  payload: Record<string, unknown>,
+  receipts?: LocalUploadFile[],
+) {
+  const full = { orgId: session.Org.OrgUID, userId: session.User.UserUID, ...payload };
+  if (receipts && receipts.length > 0) {
+    const fd = new FormData();
+    appendFormPayload(fd, full);
+    for (const f of receipts) {
+      fd.append('Receipts', { uri: f.uri, name: f.name, type: f.mime } as any);
+    }
+    return requestMultipart('api/profile/saveExpense', fd);
+  }
+  return request('api/profile/saveExpense', { body: full });
+}
+
+export async function deleteProfileExpense(session: Session, expenseUID: number) {
+  return request('api/profile/deleteExpense', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ExpenseUID: expenseUID },
+  });
+}
+
+export async function getProfileExpenseAttachments(session: Session, expenseUID: number): Promise<Record<string, any>[]> {
+  const r = await request('api/profile/getExpenseAttachments', {
+    query: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ExpenseUID: expenseUID },
+  });
+  return Array.isArray(r.Attachments) ? r.Attachments : [];
+}
+
+export async function deleteProfileExpenseAttachment(session: Session, expenseUID: number, attachUID: number) {
+  return request('api/profile/deleteExpenseAttachment', {
+    body: { orgId: session.Org.OrgUID, userId: session.User.UserUID, ExpenseUID: expenseUID, AttachUID: attachUID },
+  });
+}
+
+/* 6. User Preferences (Users.UserPreferencesTbl — org / branch / user / key) */
+export async function getUserPreferences(session: Session): Promise<Record<string, string>> {
+  const r = await request('api/userpreferences/getAll', {
+    query: { orgId: session.Org.OrgUID, branchId: session.Org.BranchUID || 1, userId: session.User.UserUID },
+  });
+  return (r.Preferences ?? {}) as Record<string, string>;
+}
+
+export async function saveUserPreference(session: Session, key: string, value: string) {
+  return request('api/userpreferences/save', {
+    body: {
+      orgId: session.Org.OrgUID,
+      branchId: session.Org.BranchUID || 1,
+      userId: session.User.UserUID,
+      PreferenceKey: key,
+      PreferenceValue: value,
+    },
+  });
 }

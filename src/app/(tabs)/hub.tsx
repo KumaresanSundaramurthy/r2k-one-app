@@ -1,8 +1,8 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, Easing, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Animated, Easing, StyleSheet,
+} from 'react-native';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
@@ -10,6 +10,7 @@ import { ModuleHeader } from '@/lib/ModuleUI';
 import { REPORT_BY_SLUG, REPORT_CATALOG, TOP_8_REPORT_SLUGS } from '@/lib/reportCatalog';
 import { T } from '@/lib/T';
 import { canViewModule } from '@/lib/useModuleAccess';
+import { Ionicons, Pressable, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 const cardShadow = luxShadow;
 
@@ -97,6 +98,16 @@ const SECTIONS: HubSection[] = [
         route: r.route ?? `/modules/reports/${r.slug}`,
       };
     }),
+  },
+  {
+    key: 'tools',
+    title: 'Operations & Tools',
+    items: [
+      { key: 'packing-lists', label: 'Packing\nLists', icon: 'cube-outline', bg: lux.tealTint, fg: lux.teal, route: '/modules/packing-lists' },
+      { key: 'cost-centers', label: 'Cost\nCenters', icon: 'pie-chart-outline', bg: lux.amberTint, fg: lux.amber, route: '/modules/cost-centers' },
+      { key: 'todos', label: 'Tasks &\nTodos', icon: 'checkbox-outline', bg: lux.sageTint, fg: lux.emerald, route: '/modules/todos' },
+      { key: 'notifications', label: 'Alerts', icon: 'notifications-outline', bg: lux.redTint, fg: lux.red, route: '/modules/notifications' },
+    ],
   },
 ];
 

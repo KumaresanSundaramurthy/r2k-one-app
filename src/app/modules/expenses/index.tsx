@@ -1,11 +1,10 @@
 /**
  * Expenses module screen — built on shared `@/lib/ModuleUI` & `@/lib/appTheme`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack, router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import { ExpenseRow, InvoiceSummaryStat, TransFilter, getExpensePage } from '@/lib/api';
@@ -22,6 +21,7 @@ import { BrandLoader } from '@/lib/BrandLoader';
 import { DetailHeroCard, DetailInfoRow, DetailSection, DetailSheet } from '@/lib/DetailSheet';
 import { T } from '@/lib/T';
 import { MOD_UID, useModuleAccess } from '@/lib/useModuleAccess';
+import { FlatList, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 type StatusTab = 'All' | 'Pending' | 'Paid' | 'Drafts' | 'Cancelled';
 

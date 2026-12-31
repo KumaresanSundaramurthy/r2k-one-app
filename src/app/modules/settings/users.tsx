@@ -1,6 +1,8 @@
-import { Stack } from 'expo-router';
+import {
+  Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, StyleSheet,
+} from 'react-native';
 
 import { getUsersPage } from '@/lib/api';
 import { font, lux, luxShadow } from '@/lib/appTheme';
@@ -9,6 +11,7 @@ import { avatarTone, initialsOf } from '@/lib/invoiceKit';
 import { ModuleEmptyState, ModuleHeader, SearchFilterRow, moduleStyles as ms } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { FlatList, Pressable, View } from '@/lib/ThemeUI';
 
 export default function UsersSettings() {
   const { session } = useAuth();

@@ -1,11 +1,10 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, router } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, View,
+  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StyleSheet,
 } from 'react-native';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
   ApiError, InvoiceCustomer, InvoiceFormData, InvoiceProduct, getInvoiceFormData, saveInvoice,
@@ -21,6 +20,7 @@ import {
 import { BrandLoader } from '@/lib/BrandLoader';
 import { ModuleHeader } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
+import { Ionicons, Pressable, SafeAreaView, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 const ITEM_TONES = [
   { bg: app.coralTint, fg: app.coralDeep },

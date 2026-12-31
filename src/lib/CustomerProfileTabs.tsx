@@ -5,9 +5,9 @@
  * - Transactions: filterable pill strip + tappable 2-line activity cards
  * - Statement: passbook ledger timeline with date preset pills + running balance
  */
-import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Alert, Share, StyleSheet,
+} from 'react-native';
 
 import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
 import { BrandLoader } from '@/lib/BrandLoader';
@@ -15,6 +15,7 @@ import { DatePreset, fmtDate, presetDates } from '@/lib/datePresets';
 import { saveTextFile } from '@/lib/exportClient';
 import { statusPillTone } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
+import { Ionicons, Pressable, ScrollView, View } from '@/lib/ThemeUI';
 
 /* ── Module route & icon map for customer transactions ── */
 const MOD_META: Record<number, { icon: string; bg: string; fg: string; routePrefix: string; short: string }> = {

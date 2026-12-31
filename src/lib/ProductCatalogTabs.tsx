@@ -3,11 +3,10 @@
  * Reuses the app's single common `FilterSheet`, `DetailSheet`, `MasterFormSheet`,
  * `FormSectionCard`, `PartyAttachmentsSection`, `BrandLoader`, and `Toast`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Image, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, Alert, Image, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import {
@@ -28,6 +27,7 @@ import {
 import { ExistingAttachment, PartyAttachmentsSection } from '@/lib/PartyBankAndAttach';
 import { T } from '@/lib/T';
 import { useToast } from '@/lib/Toast';
+import { FlatList, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 type TabProps = {
   session: Session;

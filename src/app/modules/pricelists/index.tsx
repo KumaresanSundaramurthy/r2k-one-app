@@ -1,11 +1,10 @@
 /**
  * Purchase Price Lists screen — built on `@/lib/ModuleUI` & `@/lib/appTheme`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import { PriceListRow, getPriceListPage } from '@/lib/api';
@@ -17,6 +16,7 @@ import {
 } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 const ROW_LIMIT = 25;
 

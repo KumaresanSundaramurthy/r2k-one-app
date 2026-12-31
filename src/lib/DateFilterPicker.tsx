@@ -2,12 +2,14 @@
  * Shared date filter pill + grouped dropdown for all transaction list screens.
  * Drop it inside a flex row (flex: 1) — the dropdown floats absolutely below the pill.
  */
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import {
+  StyleSheet,
+} from 'react-native';
 import { useState } from 'react';
 import { T } from '@/lib/T';
 import { app } from '@/lib/appTheme';
 import { DatePreset, PRESET_GROUPS, PRESET_MAP, presetDates, fmtDate } from '@/lib/datePresets';
+import { Ionicons, Pressable, ScrollView, View } from '@/lib/ThemeUI';
 
 type Props = {
   /** Currently selected preset key */

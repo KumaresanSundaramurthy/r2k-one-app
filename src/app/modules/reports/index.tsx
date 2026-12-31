@@ -1,15 +1,15 @@
 /**
  * Reports Hub — lists ALL 37 CI3 ERP Reports grouped by category with instant search.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack, router } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { ModuleEmptyState, ModuleHeader, SearchFilterRow, moduleStyles as ms } from '@/lib/ModuleUI';
 import { REPORT_CATALOG, REPORT_GROUPS } from '@/lib/reportCatalog';
 import { T } from '@/lib/T';
+import { Ionicons, Pressable, ScrollView, View } from '@/lib/ThemeUI';
 
 export default function ReportsHub() {
   const [query, setQuery] = useState('');

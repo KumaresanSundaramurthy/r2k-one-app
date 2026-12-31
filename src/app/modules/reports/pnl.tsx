@@ -1,9 +1,11 @@
 /**
  * Profit & Loss report screen — Income vs Expense ledgers & Net Profit hero.
  */
-import { Stack } from 'expo-router';
+import {
+  Stack } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, StyleSheet,
+} from 'react-native';
 
 import { getPLStatement } from '@/lib/api';
 import { fmtIndian, font, lux, luxShadow } from '@/lib/appTheme';
@@ -12,6 +14,7 @@ import { DatePreset, PRESET_MAP, presetDates } from '@/lib/datePresets';
 import { ModuleEmptyState, ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { Pressable, ScrollView, View } from '@/lib/ThemeUI';
 
 const PERIODS: DatePreset[] = ['this_month', 'previous_month', 'current_fy', 'this_year'];
 

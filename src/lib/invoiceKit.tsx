@@ -3,10 +3,9 @@
  * mockups (list + form): status tones, Indian number formatting, avatar tints,
  * invoice arithmetic and the bottom sheets / date calendar used by both screens.
  */
-import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, TextInput, View, ViewStyle, useWindowDimensions,
+  ActivityIndicator, Modal, StyleSheet, ViewStyle, useWindowDimensions,
 } from 'react-native';
 
 import {
@@ -16,6 +15,7 @@ import { app, font } from '@/lib/appTheme';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { fmtDate } from '@/lib/datePresets';
 import { T } from '@/lib/T';
+import { Ionicons, Pressable, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 /* ── Mockup palette (extends the app tokens with the deep amber used in mockups) ── */
 export const INV = {

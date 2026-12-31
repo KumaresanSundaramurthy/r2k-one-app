@@ -2,10 +2,10 @@
  * Sectioned mobile-first Add / Edit / Clone Form Sheet for Customers & Vendors.
  * Aligned with CI3 `customers/forms/modal_body.php` and NestJS `customer-form.mapper.ts`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Switch,
+} from 'react-native';
 
 import {
   ApiError, CityItem, CountryItem, LocalUploadFile, PartyDetailData, Session, StateItem,
@@ -24,6 +24,7 @@ import { useToast } from '@/lib/Toast';
 import {
   validateDateOfBirth, validateEmail, validateGSTIN, validateMobileNumber, validatePAN,
 } from '@/lib/validation';
+import { Ionicons, Pressable, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 type CustTypeItem = { CustomerTypeUID: number; TypeName: string; IsDefault: number };
 

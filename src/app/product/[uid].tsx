@@ -1,12 +1,9 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView,
-  StyleSheet, TextInput, View,
+  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StyleSheet,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ApiError, getVariantStock, stockAdjust } from '@/lib/api';
 import { app, fmtNum, txt } from '@/lib/appTheme';
@@ -14,6 +11,7 @@ import { useAuth } from '@/lib/auth';
 import { ProcessingOverlay } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 import { Card, Reveal, Tap } from '@/lib/ui';
+import { Ionicons, Pressable, SafeAreaView, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 const today = () => new Date().toISOString().slice(0, 10);
 

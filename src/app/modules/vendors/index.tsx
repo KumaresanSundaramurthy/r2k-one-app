@@ -4,12 +4,11 @@
  * first-image avatar with 3s auto-slide preview carousel, 3-tab detail overlay
  * (Overview | Transactions | Statement), and Clone / Email / Call / WhatsApp / Edit / Delete.
  */
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Image, Linking, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, Alert, Image, Linking, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import {
@@ -41,6 +40,7 @@ import { PartyFormSheet } from '@/lib/PartyFormSheet';
 import { T } from '@/lib/T';
 import { useToast } from '@/lib/Toast';
 import { MOD_UID, useModuleAccess } from '@/lib/useModuleAccess';
+import { FlatList, Ionicons, KEEP_DARK, KEEP_GOLD, Pressable, View } from '@/lib/ThemeUI';
 
 const ROW_LIMIT = 25;
 type StatKey = 'all' | 'active' | 'pay' | 'advance';
@@ -506,7 +506,7 @@ export default function VendorsScreen() {
                 accessibilityRole="button"
                 accessibilityLabel={mainTab === 'groups' ? 'New vendor group' : 'New vendor'}
               >
-                <Ionicons name="add" size={16} color={lux.heroMid} />
+                <Ionicons name="add" size={16} color={KEEP_DARK} />
                 <T style={st.hdrNewTxt}>New</T>
               </Pressable>
             )}
@@ -919,12 +919,12 @@ const st = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    backgroundColor: lux.gold,
+    backgroundColor: KEEP_GOLD,
     paddingHorizontal: 13,
     paddingVertical: 9,
     borderRadius: 12,
   },
-  hdrNewTxt: { fontFamily: font.bold, fontSize: 13, color: lux.heroMid },
+  hdrNewTxt: { fontFamily: font.bold, fontSize: 13, color: KEEP_DARK },
 
   mainTabWrap: { paddingHorizontal: 16, paddingTop: 10 },
   mainTabBar: {

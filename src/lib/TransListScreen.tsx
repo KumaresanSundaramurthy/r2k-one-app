@@ -6,11 +6,10 @@
  * Composes single-source-of-truth components from `@/lib/ModuleUI` and
  * centralized design tokens from `@/lib/appTheme`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack, router } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, View,
+  ActivityIndicator, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import {
@@ -28,6 +27,7 @@ import {
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
 import { useModuleAccess } from '@/lib/useModuleAccess';
+import { FlatList, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 type StatusTab = 'All' | 'Pending' | 'Paid' | 'Drafts' | 'Cancelled';
 

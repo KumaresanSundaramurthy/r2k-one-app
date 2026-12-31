@@ -1,7 +1,7 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, StyleSheet,
+} from 'react-native';
 
 import { getReminderRules } from '@/lib/api';
 import { font, lux, luxShadow } from '@/lib/appTheme';
@@ -9,6 +9,7 @@ import { useAuth } from '@/lib/auth';
 import { ModuleEmptyState, ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, View } from '@/lib/ThemeUI';
 
 export default function RemindersSettings() {
   const { session } = useAuth();

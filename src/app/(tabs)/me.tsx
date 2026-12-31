@@ -1,15 +1,15 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Image, StyleSheet } from 'react-native';
 
-import { getOrganisationDetails } from '@/lib/api';
+import { getProfileDetails } from '@/lib/api';
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
+import { type AppPalette, TEXT_SCALE_LEVELS, usePreferences } from '@/lib/preferences';
 import { T } from '@/lib/T';
+import { Ionicons, Pressable, SafeAreaView, ScrollView, View } from '@/lib/ThemeUI';
 
 const cardShadow = luxShadow;
 
@@ -29,6 +29,8 @@ const ORG_ITEMS: MenuItem[] = [
 ];
 
 const SETTINGS_ITEMS: MenuItem[] = [
+  { key: 'my-profile', label: 'My Profile & Password', sub: 'Personal details & security', icon: 'person-circle-outline', route: '/modules/profile' },
+  { key: 'display-theme', label: 'Display & Text Size', sub: 'Light / Dark / System · 7 text sizes', icon: 'color-palette-outline', route: '/modules/settings/display' },
   { key: 'gen-settings', label: 'General Settings', sub: 'Currency, FY, date formats', icon: 'settings-outline', route: '/modules/settings/general' },
   { key: 'inv-settings', label: 'Invoice & Prefix Settings', sub: 'Numbering, terms, signatures', icon: 'receipt-outline', route: '/modules/settings/prefixes' },
   { key: 'print-settings', label: 'Print & Thermal Config', sub: 'A4 themes & 58/80mm receipts', icon: 'print-outline', route: '/modules/settings/print' },
@@ -42,45 +44,64 @@ const OTHER_ITEMS: MenuItem[] = [
   { key: 'help', label: 'Help & Support', sub: 'Guides & contact support', icon: 'help-circle-outline', route: '/modules/settings/help' },
 ];
 
+function pascalInitials(name: string): string {
+  const parts = String(name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0][0].toUpperCase();
+  return parts[0][0].toUpperCase() + parts[1][0].toLowerCase();
+}
+
 /** Account & Organisation hub — myBillBook-inspired grouped navigation in quiet-luxury style. */
 export default function Me() {
   const { session, signOut } = useAuth();
+  const { colors: prefColors, isDark, themeMode, textLevel } = usePreferences();
   const [busy, setBusy] = useState(false);
-  const [orgLogo, setOrgLogo] = useState('');
-  const [logoFailed, setLogoFailed] = useState(false);
+  const [userPhoto, setUserPhoto] = useState('');
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const [profileFullName, setProfileFullName] = useState('');
 
-  const loadOrgLogo = useCallback(async () => {
+  const loadUserProfile = useCallback(async () => {
     if (!session) return;
     try {
-      const res = await getOrganisationDetails(session);
-      const rawLogo = String(res?.org?.Logo ?? '').trim();
-      if (rawLogo && /^https?:\/\//i.test(rawLogo)) {
-        setOrgLogo(rawLogo);
-        setLogoFailed(false);
+      const res = await getProfileDetails(session);
+      const u = (res?.userInfo ?? {}) as Record<string, any>;
+      const rawImg = String(u.UserImage ?? '').trim();
+      const full = `${String(u.UserFirstName ?? '').trim()} ${String(u.UserLastName ?? '').trim()}`.trim();
+      if (full) setProfileFullName(full);
+      if (rawImg && /^https?:\/\//i.test(rawImg)) {
+        setUserPhoto(rawImg);
+        setPhotoFailed(false);
       } else {
-        setOrgLogo('');
+        setUserPhoto('');
       }
     } catch {
-      /* keep initials avatar fallback */
+      /* keep Pascal-case avatar fallback */
     }
   }, [session]);
 
   useFocusEffect(useCallback(() => {
-    loadOrgLogo();
-  }, [loadOrgLogo]));
+    loadUserProfile();
+  }, [loadUserProfile]));
 
   if (!session) return null;
 
   const { User, Org, GenSettings, Subscription } = session;
-  const displayName = User.FullName || User.UserName || 'Owner';
-  const initials = (Org.OrgName || displayName)
-    .split(' ').map((w) => w[0]).filter(Boolean).join('').slice(0, 2).toUpperCase();
-  const showOrgLogo = !!orgLogo && !logoFailed;
+  const displayName = profileFullName || User.FullName || User.UserName || 'User';
+  const avatarText = pascalInitials(displayName);
+  const showUserPhoto = !!userPhoto && !photoFailed;
 
   const money = String(GenSettings?.CurrenySymbol ?? '₹');
   const dateFmt = String(GenSettings?.ListDateFormat ?? 'd M Y');
   const rowsPerPage = Number(GenSettings?.RowLimit ?? 25);
   const planActive = Subscription && !['Expired', 'Cancelled', 'Suspended'].includes(Subscription.Status);
+
+  const modeLabel = themeMode.charAt(0).toUpperCase() + themeMode.slice(1);
+  const scaleShort = TEXT_SCALE_LEVELS.find((x) => x.level === textLevel)?.short ?? 'M';
+  const settingsItems: MenuItem[] = SETTINGS_ITEMS.map((it) =>
+    it.key === 'display-theme'
+      ? { ...it, sub: `${modeLabel} mode · Text ${scaleShort} (${textLevel}/${TEXT_SCALE_LEVELS.length})` }
+      : it
+  );
 
   const onSignOut = async () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
@@ -94,7 +115,7 @@ export default function Me() {
   };
 
   return (
-    <View style={st.root}>
+    <View style={[st.root, { backgroundColor: prefColors.canvas }]}>
       {/* Deep Forest-Emerald Organisation Banner */}
       <LinearGradient
         colors={[lux.heroTop, lux.heroMid, lux.heroBot]}
@@ -121,18 +142,23 @@ export default function Me() {
                 </T>
               </View>
             </View>
-            <View style={[st.avatar, showOrgLogo && st.avatarLogoWrap]}>
-              {showOrgLogo ? (
+            <Pressable
+              onPress={() => openItem({ key: 'my-profile', label: 'My Profile', icon: 'person-circle-outline', route: '/modules/profile' })}
+              style={[st.avatar, showUserPhoto && st.avatarPhotoWrap]}
+              accessibilityRole="button"
+              accessibilityLabel="Open my profile"
+            >
+              {showUserPhoto ? (
                 <Image
-                  source={{ uri: orgLogo }}
+                  source={{ uri: userPhoto }}
                   style={st.avatarImg}
-                  resizeMode="contain"
-                  onError={() => setLogoFailed(true)}
+                  resizeMode="cover"
+                  onError={() => setPhotoFailed(true)}
                 />
               ) : (
-                <T style={st.avatarTxt}>{initials}</T>
+                <T style={st.avatarTxt}>{avatarText}</T>
               )}
-            </View>
+            </Pressable>
           </View>
         </SafeAreaView>
       </LinearGradient>
@@ -141,89 +167,101 @@ export default function Me() {
         {/* Subscription / Plan Card (champagne highlight) */}
         <Pressable
           onPress={() => openItem({ key: 'plan', label: 'Subscription Plan', icon: 'ribbon-outline', route: '/modules/settings/subscription' })}
-          style={({ pressed }) => [st.planCard, pressed && { opacity: 0.88 }]}
+          style={({ pressed }) => [
+            st.planCard,
+            isDark && { backgroundColor: '#252116', borderColor: 'rgba(200, 169, 107, 0.35)' },
+            pressed && { opacity: 0.88 },
+          ]}
         >
-          <View style={st.planIcon}>
-            <Ionicons name="ribbon" size={19} color={lux.goldDeep} />
+          <View style={[st.planIcon, isDark && { backgroundColor: 'rgba(200, 169, 107, 0.18)' }]}>
+            <Ionicons name="ribbon" size={19} color={isDark ? lux.gold : lux.goldDeep} />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <T style={st.planTitle} numberOfLines={1}>
+            <T style={[st.planTitle, isDark && { color: lux.gold }]} numberOfLines={1}>
               {Subscription?.PlanName || 'R2K ERP Plan'}
             </T>
-            <T style={[st.planSub, { color: planActive ? lux.emerald : lux.red }]} numberOfLines={1}>
+            <T style={[st.planSub, { color: planActive ? (isDark ? '#6EE7B7' : lux.emerald) : (isDark ? '#FDA4AF' : lux.red) }]} numberOfLines={1}>
               {Subscription
                 ? `${planActive ? 'Active' : Subscription.Status}${Subscription.EndDate ? ` · Valid until ${String(Subscription.EndDate).slice(0, 10)}` : ''}`
                 : 'Workspace subscription'}
             </T>
           </View>
-          <Ionicons name="chevron-forward" size={17} color={lux.goldDeep} />
+          <Ionicons name="chevron-forward" size={17} color={isDark ? lux.gold : lux.goldDeep} />
         </Pressable>
 
         {/* Quick Current Preferences Strip */}
         <View style={st.prefRow}>
-          <PrefChip icon="cash-outline" label="Currency" value={money} />
-          <PrefChip icon="calendar-outline" label="Date" value={dateFmt} />
-          <PrefChip icon="list-outline" label="Rows" value={String(rowsPerPage)} />
+          <PrefChip icon="cash-outline" label="Currency" value={money} colors={prefColors} isDark={isDark} />
+          <PrefChip icon="calendar-outline" label="Date" value={dateFmt} colors={prefColors} isDark={isDark} />
+          <PrefChip icon="list-outline" label="Rows" value={String(rowsPerPage)} colors={prefColors} isDark={isDark} />
         </View>
 
         {/* Organisation Section */}
-        <MenuSection title="Organisation" items={ORG_ITEMS} onPress={openItem} />
+        <MenuSection title="Organisation" items={ORG_ITEMS} onPress={openItem} colors={prefColors} isDark={isDark} />
 
         {/* Settings Section */}
-        <MenuSection title="Settings" items={SETTINGS_ITEMS} onPress={openItem} />
+        <MenuSection title="Settings" items={settingsItems} onPress={openItem} colors={prefColors} isDark={isDark} />
 
         {/* Others Section */}
-        <MenuSection title="Others" items={OTHER_ITEMS} onPress={openItem} />
+        <MenuSection title="Others" items={OTHER_ITEMS} onPress={openItem} colors={prefColors} isDark={isDark} />
 
         {/* Sign Out */}
         <Pressable
           onPress={onSignOut}
           disabled={busy}
-          style={({ pressed }) => [st.signoutBtn, pressed && { opacity: 0.85 }]}
+          style={({ pressed }) => [
+            st.signoutBtn,
+            isDark && { backgroundColor: prefColors.surface, borderColor: 'rgba(244, 63, 94, 0.35)' },
+            pressed && { opacity: 0.85 },
+          ]}
           accessibilityRole="button"
           accessibilityLabel="Sign out"
         >
           {busy ? (
-            <ActivityIndicator color={lux.red} />
+            <ActivityIndicator color={isDark ? '#FDA4AF' : lux.red} />
           ) : (
             <View style={st.signoutInner}>
-              <Ionicons name="log-out-outline" size={19} color={lux.red} />
-              <T style={st.signoutTxt}>Sign out</T>
+              <Ionicons name="log-out-outline" size={19} color={isDark ? '#FDA4AF' : lux.red} />
+              <T style={[st.signoutTxt, isDark && { color: '#FDA4AF' }]}>Sign out</T>
             </View>
           )}
         </Pressable>
 
-        <T style={st.copy}>R2K ERP · Rishika 2K Enterprises · v1.0.0</T>
+        <T style={[st.copy, { color: prefColors.inkMuted }]}>R2K ERP · Rishika 2K Enterprises · v1.0.0</T>
       </ScrollView>
     </View>
   );
 }
 
-function MenuSection({ title, items, onPress }: { title: string; items: MenuItem[]; onPress: (it: MenuItem) => void }) {
+function MenuSection({
+  title, items, onPress, colors, isDark,
+}: {
+  title: string; items: MenuItem[]; onPress: (it: MenuItem) => void; colors: AppPalette; isDark: boolean;
+}) {
   return (
     <View style={st.sectionWrap}>
-      <T style={st.secTitle}>{title}</T>
-      <View style={st.listCard}>
+      <T style={[st.secTitle, { color: colors.inkMuted }]}>{title}</T>
+      <View style={[st.listCard, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
         {items.map((item, idx) => (
           <Pressable
             key={item.key}
             onPress={() => onPress(item)}
             style={({ pressed }) => [
               st.row,
-              idx > 0 && st.rowDivided,
-              pressed && { backgroundColor: '#F5F7F5' },
+              idx > 0 && [st.rowDivided, { borderTopColor: colors.line }],
+              pressed && { backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F5F7F5' },
             ]}
             accessibilityRole="button"
             accessibilityLabel={item.label}
           >
-            <View style={st.rowIcon}>
-              <Ionicons name={item.icon as never} size={18} color={lux.emerald} />
+            <View style={[st.rowIcon, isDark && { backgroundColor: 'rgba(52,211,153,0.12)' }]}>
+              <Ionicons name={item.icon as never} size={18} color={isDark ? '#6EE7B7' : lux.emerald} />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <T style={st.rowTitle} numberOfLines={1}>{item.label}</T>
-              {!!item.sub && <T style={st.rowSub} numberOfLines={1}>{item.sub}</T>}
+              <T style={[st.rowTitle, { color: colors.ink }]} numberOfLines={1}>{item.label}</T>
+              {!!item.sub && <T style={[st.rowSub, { color: colors.inkMuted }]} numberOfLines={1}>{item.sub}</T>}
             </View>
-            <Ionicons name="chevron-forward" size={16} color={lux.inkFaint} />
+            <Ionicons name="chevron-forward" size={16} color={colors.inkMuted} />
           </Pressable>
         ))}
       </View>
@@ -231,13 +269,17 @@ function MenuSection({ title, items, onPress }: { title: string; items: MenuItem
   );
 }
 
-function PrefChip({ icon, label, value }: { icon: string; label: string; value: string }) {
+function PrefChip({
+  icon, label, value, colors, isDark,
+}: {
+  icon: string; label: string; value: string; colors: AppPalette; isDark: boolean;
+}) {
   return (
-    <View style={st.prefChip}>
-      <Ionicons name={icon as never} size={14} color={lux.emerald} />
+    <View style={[st.prefChip, { backgroundColor: colors.surface, borderColor: colors.cardBorder }]}>
+      <Ionicons name={icon as never} size={14} color={isDark ? '#6EE7B7' : lux.emerald} />
       <View style={{ minWidth: 0 }}>
-        <T style={st.prefLbl}>{label}</T>
-        <T style={st.prefVal} numberOfLines={1}>{value}</T>
+        <T style={[st.prefLbl, { color: colors.inkMuted }]}>{label}</T>
+        <T style={[st.prefVal, { color: colors.ink }]} numberOfLines={1}>{value}</T>
       </View>
     </View>
   );
@@ -301,16 +343,16 @@ const st = StyleSheet.create({
     overflow: 'hidden',
     flexShrink: 0,
   },
-  avatarLogoWrap: {
-    backgroundColor: '#FFFFFF',
-    borderColor: 'rgba(255, 255, 255, 0.35)',
-    padding: 4,
+  avatarPhotoWrap: {
+    backgroundColor: lux.heroTop,
+    borderColor: lux.gold,
+    padding: 0,
   },
   avatarImg: {
     width: '100%',
     height: '100%',
   },
-  avatarTxt: { fontFamily: font.serif, fontSize: 24, color: '#FFFFFF' },
+  avatarTxt: { fontFamily: font.serif, fontSize: 25, color: '#FFFFFF', letterSpacing: 0.4 },
 
   scroll: { paddingHorizontal: 16, paddingTop: 14, paddingBottom: 126, gap: 14 },
 

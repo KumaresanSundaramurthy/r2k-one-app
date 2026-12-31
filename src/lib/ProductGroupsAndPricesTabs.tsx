@@ -3,11 +3,10 @@
  * Reuses `FilterSheet`, `DetailSheet`, `DetailStatusToggle`, `MasterFormSheet`,
  * `FormSectionCard`, `BrandLoader`, and `Toast`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View,
+  ActivityIndicator, Alert, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import {
@@ -28,6 +27,7 @@ import {
 } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
 import { useToast } from '@/lib/Toast';
+import { FlatList, Ionicons, Pressable, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 type TabProps = {
   session: Session;

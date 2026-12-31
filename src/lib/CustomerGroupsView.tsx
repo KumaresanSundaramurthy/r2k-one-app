@@ -2,11 +2,10 @@
  * Customer Groups tab view — full List + Clickable Stats (Option A mini spinner) +
  * Detail Sheet (combined balance & member list) + Add/Edit/Delete Form Sheet.
  */
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, TextInput, View,
+  ActivityIndicator, Alert, Linking, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import {
@@ -34,6 +33,7 @@ import { LocationPickerSheet } from '@/lib/PartyFormPickers';
 import { T } from '@/lib/T';
 import { useToast } from '@/lib/Toast';
 import { validateEmail, validateGSTIN, validateMobileNumber } from '@/lib/validation';
+import { FlatList, Ionicons, Pressable, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 const ROW_LIMIT = 25;
 type GroupStatKey = 'all' | 'active' | 'inactive' | 'members';

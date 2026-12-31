@@ -8,12 +8,11 @@
  * - CSV / Excel export via NestJS `GET api/inventory/export`
  * - Toast notifications on Create / Update / Clone / Delete / Status toggle
  */
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View,
+  ActivityIndicator, Alert, Image, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import {
@@ -47,6 +46,7 @@ import {
 import { T } from '@/lib/T';
 import { useToast } from '@/lib/Toast';
 import { MOD_UID, useModuleAccess } from '@/lib/useModuleAccess';
+import { FlatList, Ionicons, KEEP_DARK, KEEP_GOLD, Pressable, ScrollView, View } from '@/lib/ThemeUI';
 
 type StockStatus = 'All' | 'Positive' | 'LowStock' | 'OutOfStock';
 type DetailTab = 'overview' | 'transactions' | 'stock';
@@ -441,7 +441,7 @@ export default function ProductsScreen({ showBack = true }: { showBack?: boolean
                 style={({ pressed }) => [st.hdrNewBtn, pressed && { opacity: 0.88, transform: [{ scale: 0.97 }] }]}
                 accessibilityLabel={`New ${mainTab}`}
               >
-                <Ionicons name="add" size={16} color={lux.heroMid} />
+                <Ionicons name="add" size={16} color={KEEP_DARK} />
                 <T style={st.hdrNewTxt}>New</T>
               </Pressable>
             )}
@@ -903,9 +903,9 @@ const st = StyleSheet.create({
   },
   hdrNewBtn: {
     height: 38, paddingHorizontal: 13, borderRadius: 12,
-    backgroundColor: '#F6E7C1', flexDirection: 'row', alignItems: 'center', gap: 4,
+    backgroundColor: KEEP_GOLD, flexDirection: 'row', alignItems: 'center', gap: 4,
   },
-  hdrNewTxt: { fontFamily: font.bold, fontSize: 13, color: lux.heroMid },
+  hdrNewTxt: { fontFamily: font.bold, fontSize: 13, color: KEEP_DARK },
   mainTabWrap: { paddingHorizontal: 14, paddingTop: 10, paddingBottom: 2 },
   mainTabScroll: { gap: 7, paddingRight: 10 },
   mainTabPill: {

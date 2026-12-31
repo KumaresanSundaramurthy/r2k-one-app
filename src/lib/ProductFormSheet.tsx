@@ -3,10 +3,9 @@
  * Reuses `FormSectionCard`, `PartyAttachmentsSection` (max 3 images / 3 MB),
  * `LocationPickerSheet` (searchable Category / Brand / Unit pickers), and `Toast`.
  */
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import React, { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import {
   ApiError, LocalUploadFile, ProductDetailData, ProductDropdowns, Session,
@@ -19,6 +18,7 @@ import { ExistingAttachment, PartyAttachmentsSection } from '@/lib/PartyBankAndA
 import { LocationPickerSheet } from '@/lib/PartyFormPickers';
 import { T } from '@/lib/T';
 import { useToast } from '@/lib/Toast';
+import { Ionicons, Pressable, ScrollView, View } from '@/lib/ThemeUI';
 
 export function ProductFormSheet({
   visible,

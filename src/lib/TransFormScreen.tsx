@@ -5,15 +5,12 @@
  * Built on `@/lib/ModuleUI` (`ModuleHeader`) & `@/lib/appTheme` (`lux`, `luxShadow`)
  * so changing the header or theme in one place updates every form screen automatically.
  */
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { Stack, router } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform,
-  Pressable, ScrollView, StyleSheet, TextInput, View,
+  ActivityIndicator, Alert, KeyboardAvoidingView, Platform, StyleSheet,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   ApiError, InvoiceCustomer, InvoiceFormData, InvoiceProduct,
@@ -29,6 +26,7 @@ import {
 import { ModuleHeader } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, Pressable, SafeAreaView, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 export type TransFormKind = 'quotation' | 'purchase';
 

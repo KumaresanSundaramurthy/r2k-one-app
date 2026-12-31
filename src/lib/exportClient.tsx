@@ -5,15 +5,13 @@
  * saves real `.csv` / `.xlsx` / `.pdf` files using `expo-file-system/legacy`
  * (zero extra native packages required).
  */
-import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import React from 'react';
 import {
-  Alert, Animated, Modal, NativeModules, Platform, Pressable, Share, StyleSheet, TurboModuleRegistry, View,
+  Alert, Animated, Modal, NativeModules, Platform, Share, StyleSheet, TurboModuleRegistry,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { getAccessToken } from '@/lib/api';
 import { font, lux, luxShadow } from '@/lib/appTheme';
@@ -21,6 +19,7 @@ import { BrandLoader } from '@/lib/BrandLoader';
 import { API_BASE_URL } from '@/lib/config';
 import { useBottomSheetMotion } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
+import { AnimatedView, Ionicons, Pressable, SafeAreaView, View } from '@/lib/ThemeUI';
 
 /**
  * Safely resolves `react-native-blob-util` ONLY when running inside a native
@@ -336,7 +335,7 @@ export function DocPrintPdfSheet({
           <Pressable style={StyleSheet.absoluteFill} onPress={dismiss} />
         </Animated.View>
 
-        <Animated.View style={[st.sheet, sheetStyle]}>
+        <AnimatedView style={[st.sheet, sheetStyle]}>
           <View style={st.headBand} collapsable={false} {...panHandlers}>
             <View style={st.handle} />
             <View style={st.headRow}>
@@ -396,7 +395,7 @@ export function DocPrintPdfSheet({
               </>
             )}
           </SafeAreaView>
-        </Animated.View>
+        </AnimatedView>
       </View>
     </Modal>
   );
@@ -431,7 +430,7 @@ export function ExportSheet({
           <Pressable style={StyleSheet.absoluteFill} onPress={dismiss} />
         </Animated.View>
 
-        <Animated.View style={[st.sheet, sheetStyle]}>
+        <AnimatedView style={[st.sheet, sheetStyle]}>
           <View style={st.headBand} collapsable={false} {...panHandlers}>
             <View style={st.handle} />
             <View style={st.headRow}>
@@ -479,7 +478,7 @@ export function ExportSheet({
               })
             )}
           </SafeAreaView>
-        </Animated.View>
+        </AnimatedView>
       </View>
     </Modal>
   );

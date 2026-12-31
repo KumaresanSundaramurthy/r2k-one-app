@@ -1,11 +1,10 @@
 /**
  * Party Ledger report screen — Customer / Supplier debit & credit statements.
  */
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, TextInput, View,
+  ActivityIndicator, RefreshControl, StyleSheet,
 } from 'react-native';
 
 import { InvoiceCustomer, getPartyLedger, searchInvoiceCustomers, searchVendors } from '@/lib/api';
@@ -16,6 +15,7 @@ import { CustomerPickerSheet, Sheet, avatarTone, compactInr, initialsOf } from '
 import { ModuleEmptyState, ModuleHeader, StatsRibbon, moduleStyles as ms } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { FlatList, Ionicons, Pressable, TextInput, View } from '@/lib/ThemeUI';
 
 export default function PartyLedgerScreen() {
   const { session } = useAuth();

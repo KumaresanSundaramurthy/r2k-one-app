@@ -5,17 +5,16 @@
  * Single source of truth: edit the sheet shell, header, footer, or row styles
  * here once and every master detail overlay updates together.
  */
-import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, View,
+  ActivityIndicator, Animated, Image, Linking, Modal, StyleSheet, Switch,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { useBottomSheetMotion } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
+import { AnimatedView, Ionicons, Pressable, SafeAreaView, ScrollView, View } from '@/lib/ThemeUI';
 
 export type DetailSheetProps = {
   visible: boolean;
@@ -70,7 +69,7 @@ export function DetailSheet({
         <Animated.View style={[StyleSheet.absoluteFill, st.backdrop, backdropStyle]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={dismiss} />
         </Animated.View>
-        <Animated.View style={[st.sheet, sheetStyle]}>
+        <AnimatedView style={[st.sheet, sheetStyle]}>
           {/* Soft-Sage Header Band (drag handle or header downward to dismiss) */}
           <View style={st.headBand} collapsable={false} {...panHandlers}>
             <View style={st.handleHit}>
@@ -148,7 +147,7 @@ export function DetailSheet({
               <View style={st.footRow}>{footer}</View>
             </SafeAreaView>
           )}
-        </Animated.View>
+        </AnimatedView>
       </View>
     </Modal>
   );

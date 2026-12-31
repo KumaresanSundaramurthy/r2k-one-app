@@ -1,10 +1,10 @@
-import { Ionicons } from '@expo/vector-icons';
 import { Stack } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet } from 'react-native';
 
 import { font, lux, luxShadow } from '@/lib/appTheme';
 import { ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
 import { T } from '@/lib/T';
+import { Ionicons, ScrollView, View } from '@/lib/ThemeUI';
 
 const TYPES = [
   { icon: 'people-outline', title: 'Customers', desc: 'Bulk import customer directory with GSTIN & opening balances' },

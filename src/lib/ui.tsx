@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Easing, Pressable, StyleSheet, View, ViewStyle,
+  ActivityIndicator, Animated, Easing, StyleSheet, ViewStyle,
 } from 'react-native';
 import { T } from '@/lib/T';
 import * as Haptics from 'expo-haptics';
-import { Ionicons } from '@expo/vector-icons';
 
 import { app } from './appTheme';
+import { AnimatedView, Ionicons, Pressable, View } from '@/lib/ThemeUI';
 
 /* ── Reveal — staggered rise-in for cards/lists (one mount = one choreography) ── */
 export function Reveal({ children, delay = 0, distance = 18, style }: {
@@ -110,7 +110,7 @@ export function Skeleton({ w = '100%', h = 16, r = 8, style }: { w?: number | st
     loop.start();
     return () => loop.stop();
   }, [v]);
-  return <Animated.View style={[{ width: w, height: h, borderRadius: r, backgroundColor: app.surfaceSunken, opacity: v }, style ?? {}]} />;
+  return <AnimatedView style={[{ width: w, height: h, borderRadius: r, backgroundColor: app.surfaceSunken, opacity: v }, style ?? {}]} />;
 }
 
 /* ── Status pill ── */

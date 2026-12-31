@@ -1,6 +1,8 @@
-import { Stack } from 'expo-router';
+import {
+  Stack } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, RefreshControl, StyleSheet,
+} from 'react-native';
 
 import { getOrganisationDetails } from '@/lib/api';
 import { font, lux, luxShadow } from '@/lib/appTheme';
@@ -9,6 +11,7 @@ import { DetailAddressBlock, DetailInfoRow, DetailSection } from '@/lib/DetailSh
 import { ModuleHeader, moduleStyles as ms } from '@/lib/ModuleUI';
 import { BrandLoader } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { Pressable, ScrollView, View } from '@/lib/ThemeUI';
 
 export default function OrganisationSettings() {
   const { session } = useAuth();

@@ -1,22 +1,20 @@
-import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator, Animated, Easing, Image, KeyboardAvoidingView, Platform,
-  Pressable, ScrollView, StyleSheet, TextInput, View,
+  ActivityIndicator, Animated, Easing, Image, KeyboardAvoidingView, Platform, StyleSheet,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  ApiError, blockedNextStepMessage, getLoginConfig, identify, loginWithPassword,
-  sendOtp, verifyOtp, type IdentifiedUser,
+  ApiError, blockedNextStepMessage, getLoginConfig, identify, loginWithPassword, sendOtp, verifyOtp,
+  type IdentifiedUser,
 } from '@/lib/api';
 import { font, greeting } from '@/lib/appTheme';
 import { useAuth } from '@/lib/auth';
 import { ProcessingOverlay } from '@/lib/BrandLoader';
 import { T } from '@/lib/T';
+import { AnimatedView, Ionicons, KEEP_WHITE, Pressable, SafeAreaView, ScrollView, TextInput, View } from '@/lib/ThemeUI';
 
 const R2K_MARK = require('../../assets/images/r2k-logo/r2k-erp-mark.png');
 
@@ -299,7 +297,7 @@ export default function Login() {
           </SafeAreaView>
 
           {/* Curved warm-ivory sign-in sheet */}
-          <Animated.View
+          <AnimatedView
             style={[
               st.sheet,
               { opacity: sheetFade, transform: [{ translateY: sheetRise }] },
@@ -471,7 +469,7 @@ export default function Login() {
                 <T style={st.footerTxt}>Rishika 2K Enterprises · Private Workspace</T>
               </View>
             </SafeAreaView>
-          </Animated.View>
+          </AnimatedView>
         </ScrollView>
       </KeyboardAvoidingView>
 
@@ -727,10 +725,10 @@ const st = StyleSheet.create({
     letterSpacing: -0.2,
   },
   brandLogoWrap: {
-    width: 54,
-    height: 54,
-    borderRadius: 14,
-    backgroundColor: '#FFFFFF',
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: KEEP_WHITE,
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: '#000000',
@@ -740,8 +738,8 @@ const st = StyleSheet.create({
     elevation: 5,
   },
   brandLogo: {
-    width: 48,
-    height: 48,
+    width: 30,
+    height: 30,
   },
   brandTextCol: {
     flex: 1,
